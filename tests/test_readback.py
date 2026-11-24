@@ -340,6 +340,16 @@ class FeatureTests(unittest.TestCase):
         lens = lens_margins(hidden[None], export_head(backend))
         self.assertAlmostEqual(lens[0, -1], margin, delta=0.02)  # fp16 storage of the last layer
 
+    def test_extract_tolerance_follows_model_dtype(self):
+        import importlib.util
+        import torch
+        spec = importlib.util.spec_from_file_location("readback_extract", ROOT / "scripts/readback_extract.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        self.assertEqual(module.lens_tolerance(torch.float16), 0.05)
+        self.assertEqual(module.lens_tolerance(torch.bfloat16), 0.30)  # Qwen bf16 logits round by up to ~0.12
+        self.assertEqual(module.lens_tolerance(torch.float32), 0.05)
+
     def test_shardstore_resume(self):
         import tempfile
         from fcct.rb_features import ShardStore

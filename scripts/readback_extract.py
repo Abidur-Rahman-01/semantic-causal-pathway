@@ -23,7 +23,14 @@ sys.path.insert(0, str(ROOT / "src"))
 import numpy as np
 
 SPLIT_FILES = {"probe_train": "data/fcct/probe_train.jsonl", "dev": "data/fcct/val.jsonl", "test": "data/fcct/pope.jsonl"}
-TOLERANCE = 0.05
+TOLERANCE = 0.05  # cross-check against the rethink scores (same model, same dtype path)
+
+
+def lens_tolerance(dtype) -> float:
+    """Allowed |logit-lens - output margin| at the last layer. The lens is exact in float64;
+    the model's own logits are rounded in its compute dtype (bf16 unit ~0.125 at |logit|~30)."""
+    import torch
+    return 0.30 if dtype == torch.bfloat16 else 0.05
 
 
 def rethink_module():
@@ -98,7 +105,7 @@ def main():
             hidden, margins = np.stack(hidden), np.asarray(margins, dtype=np.float32)
             lens_last = lens_margins(hidden[:, -1:], head)[:, 0]
             worst = float(np.abs(lens_last - margins).max())
-            if worst > TOLERANCE:
+            if worst > lens_tolerance(backend.dtype):
                 raise ValueError(f"Shard {i}: last-layer logit lens differs from output margin by {worst:.4f}")
             store.write(i, hidden, margins)
             print(f"[{args.model}] {split} shard {i + 1}/{store.count} ({len(chunk)} rows, "
