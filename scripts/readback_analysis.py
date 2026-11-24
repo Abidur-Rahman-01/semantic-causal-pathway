@@ -102,7 +102,9 @@ def figures(model: str, results: dict, out: Path):
         ax.set_xlabel("residual stream after layer l")
         ax.grid(alpha=0.3)
     axes[0].set_ylabel("test AUROC (%)")
-    axes[0].set_ylim(50, 100)
+    axes[0].set_ylim(30, 100)
+    for ax in axes:
+        ax.axhline(50, color="#bbb", linewidth=0.8)
     axes[0].legend(loc="lower right", fontsize=8)
     fig.tight_layout()
     fig.savefig(out / "layer_auroc.png", dpi=160)
@@ -142,12 +144,18 @@ def figures(model: str, results: dict, out: Path):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--model", required=True, choices=["llava", "qwen"])
+    parser.add_argument("--figures-only", action="store_true", help="Redraw figures and tables from results.json")
     args = parser.parse_args()
+    root = ROOT / "outputs/readback" / args.model
+    if args.figures_only:
+        results = json.loads((root / "results.json").read_text(encoding="utf-8"))
+        (root / "tables.md").write_text(tables(args.model, results), encoding="utf-8")
+        figures(args.model, results, root / "figures")
+        return
     config = json.loads((ROOT / "configs/readback.json").read_text(encoding="utf-8"))
     data = {k: read_jsonl(ROOT / v) for k, v in SPLIT_FILES.items()}
     repope = json.loads((ROOT / "data/fcct/repope_labels.json").read_text(encoding="utf-8"))
     areas = json.loads((ROOT / "data/fcct/object_areas.json").read_text(encoding="utf-8"))
-    root = ROOT / "outputs/readback" / args.model
     external = external_scores(args.model, config["external_methods"], data)
     print(f"external methods: {sorted(external)}", flush=True)
     results = run_analysis(root, data, repope, areas, config, external, log=lambda m: print(m, flush=True))
