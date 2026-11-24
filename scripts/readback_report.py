@@ -72,13 +72,16 @@ def main():
         share = r["layers"].get("present_share_repope")
         if not share:
             continue
+        informative = [l for l, a in enumerate(r["layers"]["probe_dev_auroc"]) if a >= 90]
         n = len(next(iter(share.values())))
-        picks = sorted({n // 4, n // 2, (3 * n) // 4, r["selection"]["probe_best_layer"], n - 1})
-        out += [f"**{MODELS[m]}** (counts {r['layers']['present_share_counts']})", "",
-                "| Group | " + " | ".join(f"L{l}" for l in picks) + " | max over layers |",
+        picks = sorted({informative[0], n // 2, r["selection"]["probe_best_layer"], n - 5, n - 1})
+        out += [f"**{MODELS[m]}** (counts {r['layers']['present_share_counts']}; layers with probe dev AUROC ≥ 90: "
+                f"{informative[0]}–{informative[-1]})", "",
+                "| Group | " + " | ".join(f"L{l}" for l in picks) + " | range over informative layers |",
                 "|---|" + "---:|" * (len(picks) + 1)]
         for g, values in share.items():
-            out.append(f"| {g} | " + " | ".join(f"{values[l]:.1f}" for l in picks) + f" | {max(values):.1f} |")
+            sub = [values[l] for l in informative]
+            out.append(f"| {g} | " + " | ".join(f"{values[l]:.1f}" for l in picks) + f" | {min(sub):.1f}–{max(sub):.1f} |")
         out.append("")
 
     out += ["## 3. Popular split: gains track the object-identity prior", "", "| Model | Output | Object prior only | Output + prior | ERB-P |",

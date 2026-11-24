@@ -1,9 +1,10 @@
 # Evidence Read-Back: results and what they mean
 
 Date: 2026-11-25. Branch `readback`. Spec:
-`docs/superpowers/specs/2026-11-24-evidence-readback-design.md`. Every number below is taken from
-`outputs/readback/summary.md`, which `scripts/readback_report.py` generates from the saved JSON. Each model's
-full tables are in `outputs/readback/<model>/tables.md`.
+`docs/superpowers/specs/2026-11-24-evidence-readback-design.md`. Numbers below come from
+`outputs/readback/summary.md`, which `scripts/readback_report.py` generates from the saved JSON. Each model's full
+tables are in `outputs/readback/<model>/tables.md`. The exception is the LLaVA decoding results in Finding 5, which
+come from the earlier rethink study (`outputs/rethink_preview/tables.md`, adversarial split).
 
 ## Question and verdict
 
@@ -13,8 +14,8 @@ repaired)?
 
 **Verdict (pre-registered rule: ΔAUROC ≥ +2.0 on adversarial POPE *and* RePOPE, with the 95% CI above 0): NO-GO
 on both models.** The method ERB-P adds +0.77 AUROC on adversarial POPE for both LLaVA-1.5-7B and Qwen2.5-VL-3B,
-but +0.06 / −0.00 under the corrected RePOPE labels. The negative result is informative: little evidence is left
-to read back. The rest of this document explains why. Under the spec's go/no-go clause the study pivots to the
+but +0.06 / −0.00 under the corrected RePOPE labels. The negative result is informative: the evidence left to read
+back is small (under 0.6 AUROC for LLaVA, none for Qwen), far below the pre-registered +2.0. The rest of this document explains why. Under the spec's go/no-go clause the study pivots to the
 diagnosis-and-audit framing.
 
 ## Setup (all selections on dev; test scored once)
@@ -29,7 +30,7 @@ The three image sets are pairwise disjoint (asserted in code). The probe-train g
 dev set exactly (unit test). Features are the last-token residual stream at every layer. Extraction integrity was
 checked two ways:
 
-- **Lens check:** the last-layer logit lens reproduces the model's margin (≤0.016 LLaVA fp16; ≤0.16 Qwen bf16,
+- **Lens check:** the last-layer logit lens reproduces the model's margin (≤0.017 LLaVA fp16; ≤0.17 Qwen bf16,
   explained by bf16 logit rounding).
 - **Score check:** test margins equal the earlier rethink first-token scores (max |Δ| 2.4e-7 LLaVA, 3.1e-6 Qwen).
 
@@ -37,20 +38,25 @@ Metrics are AUROC (primary), accuracy at the dev threshold, matched-yes-ratio ac
 paired bootstrap CIs and McNemar tests. Controls are an object-identity-only classifier and output + object prior,
 both trained on the same probe-train labels.
 
-## Finding 1: no readout bottleneck
+## Finding 1: at most a small readout gap
 
 | Model | Output AUROC (POPE adv / RePOPE adv) | Best dev-selected probe | ERB-P | ERB-P ΔAUROC adv, RePOPE |
 |---|---|---|---|---|
 | LLaVA-1.5-7B | 91.43 / 94.55 | 91.75 / 94.35 (layer 15) | 92.20 / 94.62 | +0.06 [−0.49, +0.63] |
 | Qwen2.5-VL-3B | 94.06 / 96.80 | 94.77 / 96.73 (layer 27) | 94.83 / 96.80 | −0.00 [−0.34, +0.30] |
 
-- **Probe evidence plateaus early, and the output matches it.** Linear-probe AUROC rises over layers 5–14
+- **Probe evidence plateaus early, and the output nearly matches it.** Linear-probe AUROC rises over layers 5–14
   (LLaVA) and then stays flat to the last layer. The logit lens rises over layers 13–16 with no late collapse. With
   RePOPE labels, the dev-selected probe does not beat the model's own output on adversarial questions (94.35 vs
   94.55 LLaVA; 96.73 vs 96.80 Qwen). The per-layer curves in `outputs/readback/<model>/figures/` use POPE labels.
-- **Missed objects are never "yes" in the middle layers and then overridden late.** Their logit-lens trajectory
-  separates from true positives around layers 16–19 and follows the true negatives (`lens_trajectory.png`). The
-  model's evidence for these objects is weak at every depth.
+- **The gap is small, not zero, for LLaVA.** Under RePOPE labels LLaVA has small, significant gains: best
+  logit-lens layer +0.47 [+0.26, +0.70] and ERB-LL +0.44 [+0.12, +0.76] AUROC on adversarial questions, and ERB-P
+  +0.59 [+0.14, +1.07] overall. Qwen's gains are null or negative.
+- **There is no consistent late override of missed objects.** The per-item check uses RePOPE-confirmed outcomes of
+  the greedy answer and unique questions (`present_share.png`, summary §2). At every informative layer, 26–65% of
+  true misses look present to the layer's dev-calibrated probe (ranges over both models and all layers with probe
+  dev AUROC ≥ 90). That is between true negatives (3–24%) and true positives (83–99%), and it shows no consistent decline toward the output in either model. The evidence
+  for these objects is ambiguous at every depth, not present and then discarded.
 
 ## Finding 2: apparent read-back gains are a benchmark prior
 
@@ -82,21 +88,27 @@ The true misses are small objects. Miss rate by object-area quintile, for positi
 | LLaVA-1.5-7B | 33.6% | 23.0% | 8.0% | 2.2% | 1.3% |
 | Qwen2.5-VL-3B | 31.9% | 11.1% | 3.6% | 0.9% | 1.3% |
 
-## Finding 4: POPE rewards a pure shift toward "yes"
+## Finding 4: POPE labels favour a higher yes-ratio (clear for LLaVA, partial for Qwen)
 
-On the same 8,185 questions, raising the yes-ratio by 5 points from the native answer changes accuracy as follows:
+Accuracy-maximising yes-ratio on the same 8,185 questions under each label set (summary §5):
 
-| Model | POPE labels | RePOPE labels |
-|---|---|---|
-| LLaVA (all) | 87.87 → 88.63 (+0.76) | 90.38 → 89.95 (−0.43) |
-| Qwen (all) | 90.56 → 91.22 (+0.66) | 92.36 → 92.12 (−0.24) |
+| Model | Subset | Native | Optimum (POPE labels) | Optimum (RePOPE labels) |
+|---|---|---|---|---|
+| LLaVA | all | 39.7 | 44.8 | 41.6 |
+| LLaVA | adversarial | 42.0 | 44.1 | 41.5 |
+| Qwen | all | 41.0 | 43.4 | 43.4 |
+| Qwen | adversarial | 42.7 | 45.6 | 43.1 |
 
-The accuracy-maximising yes-ratio is higher under POPE labels than under RePOPE labels (LLaVA 44.8% vs 41.6%).
-RePOPE's errors sit mostly in POPE's "yes" labels. This is a concrete mechanism for the finding of Mirage
-(2504.10020) and Bendre et al. (2607.25196) that POPE gains track one-directional shifts toward "Yes": the
-benchmark's label noise pays for them.
+- **LLaVA:** a +5-point shift toward "yes" gains on POPE labels and loses on RePOPE (all: +0.76 vs −0.43).
+- **Qwen:** the effect holds on the adversarial split but not overall. Overall, both label sets have the same
+  optimum, and a +2.5-point shift helps under both (POPE +0.89, RePOPE +0.41) because Qwen's native yes-ratio sits
+  below the optimum.
+- **What this supports:** RePOPE's errors sit mostly in POPE's "yes" labels, so POPE labels can pay for shifts
+  toward "Yes", which Mirage (2504.10020) and Bendre et al. (2607.25196) identified as the source of POPE gains.
+  This study demonstrates the mechanism clearly for LLaVA only. It is a partial mechanism, not the whole
+  explanation.
 
-## Finding 5: interventions do not change discrimination
+## Finding 5: IRI-family interventions leave discrimination unchanged; VCD lowers it
 
 ΔAUROC on adversarial POPE / RePOPE, with 95% CI:
 
@@ -116,14 +128,28 @@ Combined with the rethink study's decoding results for LLaVA:
 
 ## ERB as a method: generation check and what it does achieve
 
-Applied live as a first-token logit offset, ERB-P's generated answers equal its score decisions on 500 of 500 test
-questions for both models. Live and batch scores agree to about 1e-6. Its accuracy gains on POPE labels, however,
-come from a higher yes-ratio:
+Applied live as a first-token logit offset, ERB-P's generated answers equal its score decisions on 500 of 500
+questions for both models. These are the first 500 test rows, all from the random split, about 84 images. Live and
+batch scores agree to about 1e-6.
 
-- **LLaVA, POPE all:** +2.00 [+1.10, +2.93] at a yes-ratio of 49.0% vs 43.9%.
-- **LLaVA, RePOPE adversarial:** −3.80.
-- **ERB-LL** (training-free) is the only variant with a consistent small gain on RePOPE, and only for LLaVA:
-  +0.89 [+0.30, +1.49] accuracy on adversarial questions.
+**Where ERB-P's accuracy gains come from:** mostly the object-identity prior on the popular split (Finding 2), not
+the yes-ratio. Accuracy at the output's own yes-ratio (summary §6):
+
+| Model | Labels | Split | ERB-P vs output |
+|---|---|---|---|
+| LLaVA | POPE | all | 88.02 vs 86.22 |
+| LLaVA | POPE | popular | 90.67 vs 86.60 |
+| Qwen | POPE | all | +1.64 [+0.84, +2.42] at an identical yes-ratio of 48.2% |
+| Qwen | POPE | popular | +3.43 |
+| LLaVA / Qwen | RePOPE | popular | +1.91 / +1.87 |
+| LLaVA / Qwen | RePOPE | adversarial | 87.63 vs 88.15 / 89.49 vs 89.64 |
+
+On adversarial questions under RePOPE, ERB-P is slightly below the output at matched yes-ratio. At the dev
+threshold it is far below (LLaVA −3.80): the dev-chosen threshold transfers badly to the corrected labels. That is
+a threshold-transfer effect, not lost discrimination.
+
+**ERB-LL** (training-free) is the only variant with a consistent small gain on RePOPE adversarial, and only for
+LLaVA: +0.44 AUROC and +0.89 [+0.30, +1.49] accuracy.
 
 ## What this means for the paper
 
@@ -133,11 +159,13 @@ open pieces this study now covers with evidence:
 
 1. A threshold-free, label-corrected audit of **representation-level** interventions (IRI, C-IRI), not just
    contrastive decoding.
-2. A layer-wise test of "the model knows more than it says" on POPE, with the language-prior control. The answer
-   is no once labels are corrected, which directly qualifies the probe-vs-output gaps reported by detection papers.
+2. A layer-wise and per-item test of "the model knows more than it says" on POPE, with the language-prior
+   control. Once labels are corrected the gap is under 0.6 AUROC (LLaVA) or absent (Qwen), with no late override,
+   which directly qualifies the probe-vs-output gaps reported by detection papers.
 3. A decomposition of POPE "missed objects" into true misses, label errors and ambiguous items, plus the
    object-size profile of the true misses.
-4. A quantified mechanism by which POPE rewards yes-shifts.
+4. A quantified, partial mechanism by which POPE labels reward yes-shifts (clear for LLaVA, split-dependent for
+   Qwen).
 
 Suggested title direction: *"Nothing Left to Read Back: What POPE Gains of Training-Free Hallucination Mitigation
 Actually Measure."*
