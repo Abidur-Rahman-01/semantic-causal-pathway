@@ -73,5 +73,31 @@ def erb_ll(margins, window, beta: float) -> np.ndarray:
     return margins[:, -1] + beta * margins[:, list(window)].mean(1)
 
 
+class ERBScorer:
+    """ERB-P applied to one question: probe logits from the window layers, then the stacker."""
+
+    def __init__(self, params: dict):
+        self.window = [int(l) for l in params["window"]]
+        self.probes = {l: {k: np.asarray(params[f"probe{l}_{k}"], dtype=np.float64) for k in ("w", "b", "mean", "std")}
+                       for l in self.window}
+        self.stacker = {k: np.asarray(params[f"stacker_{k}"], dtype=np.float64) for k in ("w", "b", "mean", "std")}
+        self.tau = float(params["tau"])
+
+    @classmethod
+    def load(cls, path) -> "ERBScorer":
+        with np.load(path) as params:
+            return cls({k: params[k] for k in params.files})
+
+    def score(self, hidden, margin: float) -> float:
+        """``hidden``: [L+1, D] last-token residual stream; ``margin``: output yes/no margin."""
+        hidden = np.asarray(hidden, dtype=np.float32).astype(np.float64)
+        features = [float(margin)]
+        for l in self.window:
+            p = self.probes[l]
+            features.append(float(((hidden[l] - p["mean"]) / p["std"]) @ p["w"] + p["b"]))
+        s = self.stacker
+        return float(((np.asarray(features) - s["mean"]) / s["std"]) @ s["w"] + s["b"])
+
+
 def stack_features(margin_out, probe_logits: dict, window) -> np.ndarray:
     return np.column_stack([np.asarray(margin_out, dtype=np.float64)] + [probe_logits[l] for l in window])
