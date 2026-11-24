@@ -150,5 +150,98 @@ class MethodTests(unittest.TestCase):
         np.testing.assert_array_equal(stack_features(out, probes, [3, 4]), [[1, 5, 7], [2, 6, 8]])
 
 
+def toy_instances():
+    cats = [{"id": i, "name": n} for i, n in enumerate(["apple", "bus", "cat", "dog", "egg", "fork", "goat"], 1)]
+    images = [{"id": i, "width": 100, "height": 50} for i in range(1, 9)]
+    present = {1: [1, 2, 3], 2: [1, 2, 4], 3: [2, 3, 5], 4: [1, 3, 4], 5: [1, 2], 6: [2, 3, 4], 7: [1, 5], 8: [3, 6]}
+    annotations, k = [], 0
+    for image_id, cs in present.items():
+        for c in cs:
+            k += 1
+            annotations.append({"id": k, "image_id": image_id, "category_id": c, "bbox": [0, 0, 10, 10], "iscrowd": 0})
+    annotations.append({"id": 999, "image_id": 1, "category_id": 7, "bbox": [0, 0, 5, 5], "iscrowd": 1})  # crowd ignored
+    annotations.append({"id": 998, "image_id": 1, "category_id": 1, "bbox": [20, 20, 10, 15], "iscrowd": 0})
+    return {"categories": cats, "images": images, "annotations": annotations}
+
+
+class DataTests(unittest.TestCase):
+    def test_coco_index_ignores_crowd_and_sums_area(self):
+        from fcct.rb_data import coco_index
+        index = coco_index(toy_instances())
+        self.assertEqual(index["present"][1], {1, 2, 3})
+        self.assertAlmostEqual(index["areas"][(1, 1)], (100 + 150) / 5000)
+
+    def test_questions_balanced_and_disjoint(self):
+        from fcct.rb_data import coco_index, pope_style_questions
+        index = coco_index(toy_instances())
+        meta = {i: (f"images/{i}.jpg", "sha") for i in (1, 2, 3, 4)}
+        rows = pope_style_questions([1, 2, 3, 4], index, pool_exclude={5, 6}, positives=3, seed=23,
+                                    image_meta=meta, prefix="pt")
+        self.assertEqual(sum(r["label"] == "yes" for r in rows), sum(r["label"] == "no" for r in rows))
+        names = {v: k for k, v in index["names"].items()}
+        for r in rows:
+            cat = names[r["object"]]
+            self.assertEqual(cat in index["present"][r["image_id"]], r["label"] == "yes")
+            self.assertTrue(r["sample_id"].startswith(f"pt-{r['image_id']}-"))
+            self.assertEqual(r["question"], f"Is there {'an' if r['object'][0] in 'aeiou' else 'a'} {r['object']} in the image?")
+        negatives = [r["split"] for r in rows if r["label"] == "no"]
+        self.assertEqual(set(negatives), {"random", "popular", "adversarial"})
+        again = pope_style_questions([1, 2, 3, 4], index, {5, 6}, 3, 23, meta, "pt")
+        self.assertEqual(rows, again)
+
+    def test_join_repope_drops_and_relabels(self):
+        import json
+        import tempfile
+        from fcct.rb_data import join_repope
+        # Test rows come from VCD's POPE copy, which has typos ("imange"); identity is
+        # (split, question_id) + image, and RePOPE text must equal the original POPE text.
+        pope = [{"sample_id": "pope-adversarial-1", "split": "adversarial", "question_id": 1,
+                 "image": "images/x1.jpg", "question": "Is there a dog in the imange?", "label": "yes"},
+                {"sample_id": "pope-adversarial-2", "split": "adversarial", "question_id": 2,
+                 "image": "images/x1.jpg", "question": "Is there a cat in the image?", "label": "no"},
+                {"sample_id": "pope-adversarial-3", "split": "adversarial", "question_id": 3,
+                 "image": "images/x2.jpg", "question": "Is there a cow in the image?", "label": "yes"}]
+
+        def line(qid, image, text, label):
+            return json.dumps({"question_id": qid, "image": image, "text": text, "label": label}) + "\n"
+
+        original = (line(1, "x1.jpg", "Is there a dog in the image?", "yes") + line(2, "x1.jpg", "Is there a cat in the image?", "no")
+                    + line(3, "x2.jpg", "Is there a cow in the image?", "yes"))
+        with tempfile.TemporaryDirectory() as tmp:
+            path, orig = Path(tmp) / "a.json", Path(tmp) / "o.json"
+            orig.write_text(original)
+            path.write_text(line(1, "x1.jpg", "Is there a dog in the image?", "no") + line(3, "x2.jpg", "Is there a cow in the image?", "yes"))
+            labels = join_repope(pope, {"adversarial": path}, {"adversarial": orig})
+            self.assertEqual(labels, {"pope-adversarial-1": "no", "pope-adversarial-3": "yes"})
+            path.write_text(line(1, "x1.jpg", "Is there a pig in the image?", "no"))
+            with self.assertRaises(ValueError):  # text differs from the original question
+                join_repope(pope, {"adversarial": path}, {"adversarial": orig})
+            path.write_text(line(3, "x1.jpg", "Is there a cow in the image?", "no"))
+            with self.assertRaises(ValueError):  # image differs from the test row
+                join_repope(pope, {"adversarial": path}, {"adversarial": orig})
+
+    @unittest.skipUnless((ROOT / "data/fcct/sources/instances_val2014.json").exists(), "COCO annotations missing")
+    def test_reproduces_existing_dev_set(self):
+        import json
+        from fcct.io import read_jsonl
+        from fcct.rb_data import coco_index, pope_style_questions
+        index = coco_index(json.loads((ROOT / "data/fcct/sources/instances_val2014.json").read_text(encoding="utf-8")))
+        dev = read_jsonl(ROOT / "data/fcct/val.jsonl")
+        trace = read_jsonl(ROOT / "data/fcct/trace.jsonl")
+        meta = {r["image_id"]: (r["image"], r["image_sha256"]) for r in trace}
+        pope_images = {r["image_id"] for r in read_jsonl(ROOT / "data/fcct/pope.jsonl")}
+        rows = pope_style_questions(sorted(meta), index, pope_images, 3, 17, meta, "val")
+        self.assertEqual(rows, dev)
+
+    def test_object_area_fraction(self):
+        from fcct.rb_data import coco_index, object_area
+        index = coco_index(toy_instances())
+        rows = [{"sample_id": "a", "image_id": 1, "object": "apple", "label": "yes"},
+                {"sample_id": "b", "image_id": 1, "object": "goat", "label": "no"}]
+        self.assertEqual(object_area(rows, index), {"a": (100 + 150) / 5000})
+        pope_rows = [{"sample_id": "p", "image_id": 1, "question": "Is there an apple in the imange?", "label": "yes"}]
+        self.assertEqual(object_area(pope_rows, index), {"p": (100 + 150) / 5000})
+
+
 if __name__ == "__main__":
     unittest.main()
