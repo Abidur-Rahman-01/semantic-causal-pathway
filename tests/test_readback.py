@@ -143,6 +143,17 @@ class MethodTests(unittest.TestCase):
         np.testing.assert_array_equal(erb_ll(margins, [1, 2], 0.0), margins[:, -1])
         np.testing.assert_allclose(erb_ll(margins, [1, 2], 2.0), margins[:, -1] + 2 * margins[:, [1, 2]].mean(1))
 
+    def test_first_token_offset_only_at_first_step(self):
+        import torch
+        from fcct.rb_methods import FirstTokenOffset
+        processor = FirstTokenOffset(prompt_length=4, yes_ids=[1, 3], delta=2.5)
+        scores = torch.zeros(1, 5)
+        first = processor(torch.zeros(1, 4, dtype=torch.long), scores)
+        self.assertEqual(first[0].tolist(), [0.0, 2.5, 0.0, 2.5, 0.0])
+        self.assertEqual(scores[0].tolist(), [0.0] * 5)  # input not modified in place
+        later = processor(torch.zeros(1, 5, dtype=torch.long), torch.zeros(1, 5))
+        self.assertEqual(later[0].tolist(), [0.0] * 5)
+
     def test_stack_features_columns(self):
         from fcct.rb_methods import stack_features
         out = np.array([1.0, 2.0])

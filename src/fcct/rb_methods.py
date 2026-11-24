@@ -99,5 +99,18 @@ class ERBScorer:
         return float(((np.asarray(features) - s["mean"]) / s["std"]) @ s["w"] + s["b"])
 
 
+class FirstTokenOffset:
+    """Logits processor adding ``delta`` to the yes ids at the first generated position only."""
+
+    def __init__(self, prompt_length: int, yes_ids, delta: float):
+        self.prompt_length, self.yes_ids, self.delta = prompt_length, list(yes_ids), float(delta)
+
+    def __call__(self, input_ids, scores):
+        if input_ids.shape[1] == self.prompt_length:
+            scores = scores.clone()
+            scores[:, self.yes_ids] += self.delta
+        return scores
+
+
 def stack_features(margin_out, probe_logits: dict, window) -> np.ndarray:
     return np.column_stack([np.asarray(margin_out, dtype=np.float64)] + [probe_logits[l] for l in window])
