@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT / "src"))
 import numpy as np
 
 from fcct.io import read_jsonl, write_json
-from fcct.rb_analysis import label_audit
+from fcct.rb_analysis import label_audit, yes_shift_curve
 from fcct.rb_data import question_object
 
 
@@ -68,7 +68,20 @@ def main():
                                     **label_audit(rows, margins, tau, repope)})
     for method, tau in (("output", 0.0), ("erb_p", thresholds["erb_p"])):
         diagnosis["size_profile"][method] = size_profile(rows, dict(zip(ids, scores[method].tolist())), tau, repope, areas)
+    # Does POPE reward a pure shift toward "yes"? Same questions (kept by RePOPE), two label sets.
+    keep = np.array([i in repope for i in ids])
+    split = np.array([r["split"] for r in rows])
+    labelsets = {"pope": np.array([r["label"] == "yes" for r in rows]), "repope": np.array([repope.get(i) == "yes" for i in ids])}
+    diagnosis["yes_shift"] = {}
+    for name in ("adversarial", "all"):
+        mask = keep & ((split == name) if name != "all" else True)
+        diagnosis["yes_shift"][name] = {"n": int(mask.sum()), "label_yes_ratio": {k: 100 * float(v[mask].mean()) for k, v in labelsets.items()},
+                                        "curve": yes_shift_curve(scores["output"][mask], {k: v[mask] for k, v in labelsets.items()},
+                                                                 [0.0, 0.025, 0.05, 0.075, 0.10])}
     write_json(root / "diagnosis.json", diagnosis)
+    for name, block in diagnosis["yes_shift"].items():
+        print("yes-shift", name, [(round(c["yes_ratio"], 1), round(c["accuracy"]["pope"], 2), round(c["accuracy"]["repope"], 2))
+                                  for c in block["curve"]])
     for audit in diagnosis["audits"]:
         print(f"{audit['method']:12s} {audit['decision']:16s} misses {audit['misses']}  false_yes {audit['false_yes']}")
     for method, profile in diagnosis["size_profile"].items():

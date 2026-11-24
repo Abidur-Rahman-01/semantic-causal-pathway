@@ -239,6 +239,19 @@ def label_audit(rows, margins: dict, tau: float, repope: dict) -> dict:
             "misses": misses, "false_yes": false_yes}
 
 
+def yes_shift_curve(scores, labelsets: dict, shifts) -> list[dict]:
+    """Accuracy under each label set when the yes-ratio is raised from the native one
+    (score > 0) by each value in ``shifts`` (fractions), on the same questions."""
+    scores = np.asarray(scores, dtype=np.float64)
+    native = float(np.mean(scores > 0))
+    out = []
+    for shift in shifts:
+        tau = M.threshold_for_yes_ratio(scores, min(1.0, native + shift))
+        out.append({"shift": 100 * shift, "yes_ratio": 100 * float(np.mean(scores > tau)),
+                    "accuracy": {k: M.binary_summary(scores, y, tau)["accuracy"] for k, y in labelsets.items()}})
+    return out
+
+
 # ----------------------------------------------------------------------------- driver
 
 def run_analysis(root: Path, data: dict, repope: dict, areas: dict, config: dict, external: dict,

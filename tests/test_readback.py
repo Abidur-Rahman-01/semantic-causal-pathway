@@ -429,6 +429,19 @@ class LabelAuditTests(unittest.TestCase):
         self.assertEqual(audit["false_yes"], {"total": 2, "true_false_yes": 1, "label_error": 1, "removed_ambiguous": 0})
 
 
+class YesShiftTests(unittest.TestCase):
+    def test_yes_shift_curve_rewards_shift_only_under_noisy_labels(self):
+        from fcct.rb_analysis import yes_shift_curve
+        scores = np.array([3.0, 2.0, 1.0, -1.0, -2.0, -3.0])
+        clean = np.array([True, True, True, False, False, False])
+        noisy = np.array([True, True, True, True, False, False])  # one absent object labelled "yes"
+        curve = yes_shift_curve(scores, {"noisy": noisy, "clean": clean}, shifts=[0.0, 1 / 6])
+        self.assertAlmostEqual(curve[0]["yes_ratio"], 50.0)
+        self.assertAlmostEqual(curve[1]["yes_ratio"], 100 * 4 / 6)
+        self.assertGreater(curve[1]["accuracy"]["noisy"], curve[0]["accuracy"]["noisy"])
+        self.assertLess(curve[1]["accuracy"]["clean"], curve[0]["accuracy"]["clean"])
+
+
 class AnalysisTests(unittest.TestCase):
     def test_analysis_smoke(self):
         import json
