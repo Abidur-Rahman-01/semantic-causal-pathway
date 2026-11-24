@@ -12,6 +12,7 @@ from pathlib import Path
 import numpy as np
 
 from . import rb_metrics as M
+from .rb_data import question_object
 from .rb_features import ShardStore, lens_margins
 from .rb_methods import Logistic, erb_ll, oof_decisions, stack_features
 
@@ -111,6 +112,26 @@ def select_erb_p(train, dev, probes, window_list, seed) -> dict:
         if best is None or auc > best["dev_auroc"] + 1e-12:
             best = {"window": window, "dev_auroc": auc, "stacker": stacker}
     return best
+
+
+def prior_controls(train, dev, test, data) -> tuple[dict, dict]:
+    """Language-prior controls fitted on probe-train labels: object identity alone, and the
+    output margin stacked with it. Returns (dev scores, test scores)."""
+    names = sorted({question_object(r) for split in data.values() for r in split})
+    column = {n: i for i, n in enumerate(names)}
+
+    def onehot(rows):
+        X = np.zeros((len(rows), len(names)), dtype=np.float32)
+        X[np.arange(len(rows)), [column[question_object(r)] for r in rows]] = 1.0
+        return X
+
+    X = {k: onehot(data[k]) for k in ("probe_train", "dev", "test")}
+    prior = Logistic().fit(X["probe_train"], train["y"], l2=1e-2)
+    oof = oof_decisions(X["probe_train"], train["y"], train["groups"], 1e-2)
+    stacker = Logistic().fit(np.column_stack([train["margin"], oof]), train["y"], l2=1e-4)
+    dev_prior, test_prior = prior.decision(X["dev"]), prior.decision(X["test"])
+    return ({"object_prior": dev_prior, "output_plus_prior": stacker.decision(np.column_stack([dev["margin"], dev_prior]))},
+            {"object_prior": test_prior, "output_plus_prior": stacker.decision(np.column_stack([test["margin"], test_prior]))})
 
 
 # ------------------------------------------------------------------------ evaluation
@@ -227,6 +248,9 @@ def run_analysis(root: Path, data: dict, repope: dict, areas: dict, config: dict
                   "erb_ll": erb_ll(dev["lens"], ll["window"], ll["beta"]), "erb_p": erb_p_scores(dev, "dev")}
     test_scores = {"output": test["margin"], "lens_best": test["lens"][:, lens_best], "probe_best": probes[probe_best]["test"],
                    "erb_ll": erb_ll(test["lens"], ll["window"], ll["beta"]), "erb_p": erb_p_scores(test, "test")}
+    prior_dev, prior_test = prior_controls(train, dev, test, data)
+    dev_scores.update(prior_dev)
+    test_scores.update(prior_test)
     for name, ext in external.items():
         test_scores[name], dev_scores[name] = ext["test"], ext.get("dev")
     calibration = {name: calibrate(dev_scores.get(name), dev["y"]) for name in test_scores}

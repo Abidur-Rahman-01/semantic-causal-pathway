@@ -22,7 +22,8 @@ from fcct.rb_analysis import TEST_SPLITS, run_analysis
 
 SPLIT_FILES = {"probe_train": "data/fcct/probe_train.jsonl", "dev": "data/fcct/val.jsonl", "test": "data/fcct/pope.jsonl"}
 NAMES = {"output": "Output margin", "lens_best": "Logit lens (best layer)", "probe_best": "Probe (best layer, detector)",
-         "erb_ll": "ERB-LL (training-free)", "erb_p": "ERB-P (read-back)", "iri_paper": "IRI (paper weights)",
+         "erb_ll": "ERB-LL (training-free)", "object_prior": "Object prior (control)",
+         "output_plus_prior": "Output + object prior (control)", "erb_p": "ERB-P (read-back)", "iri_paper": "IRI (paper weights)",
          "iri_uniform": "IRI w/o RR (uniform)", "c_iri": "C-IRI", "vcd": "VCD"}
 
 

@@ -379,7 +379,8 @@ def synthetic_study(tmp: Path, n_layers=6, dim=12, seed=0):
                 kind = ("random", "popular", "adversarial")[(image + k) % 3]
                 rows.append({"sample_id": f"{split}-{image}-{k}", "image_id": image + 10_000 * len(split),
                              "label": "yes" if label else "no", "split": kind if (split == "test" or not label) else "present",
-                             "question_id": len(rows) + 1, "question": "Is there a dog in the image?",
+                             "question_id": len(rows) + 1,
+                             "question": f"Is there a {('dog', 'cat', 'cow')[(image + k) % 3]} in the image?",
                              "image": f"images/{image}.jpg"})
                 y = 1.0 if label else -1.0
                 h = rng.normal(size=(n_layers + 1, dim))
@@ -415,6 +416,9 @@ class AnalysisTests(unittest.TestCase):
             self.assertEqual(results["selection"]["probe_best_layer"] in (2, 3), True)
             self.assertEqual(len(results["layers"]["probe_test_auroc"]), 7)
             self.assertIn("delta_auroc_vs_output", test["erb_p"])
+            # Language-prior controls trained on the same probe-train labels.
+            self.assertAlmostEqual(test["object_prior"]["auroc"], 50.0, delta=8)  # object identity is uninformative here
+            self.assertIn("output_plus_prior", test)
             self.assertLessEqual(test["erb_p"]["delta_auroc_vs_output"]["lo"], test["erb_p"]["delta_auroc_vs_output"]["hi"])
             self.assertEqual(results["test"]["repope"]["all"]["output"]["n"], len(repope))
             json.dumps(results, allow_nan=False)  # serialisable, no NaN
