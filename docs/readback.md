@@ -3,8 +3,8 @@
 Date: 2026-11-25. Branch `readback`. Spec:
 `docs/superpowers/specs/2026-11-24-evidence-readback-design.md`. Numbers below come from
 `outputs/readback/summary.md`, which `scripts/readback_report.py` generates from the saved JSON. Each model's full
-tables are in `outputs/readback/<model>/tables.md`. The exception is the LLaVA decoding results in Finding 5, which
-come from the earlier rethink study (`outputs/rethink_preview/tables.md`, adversarial split).
+tables are in `outputs/readback/<model>/tables.md`. The exception is the decoding results in Finding 5, which come
+from the rethink study (`outputs/rethink/tables.md`, adversarial split).
 
 ## Question and verdict
 
@@ -124,7 +124,8 @@ Combined with the rethink study's decoding results for LLaVA:
 - **Gains appear only under sampling.** Under the paper's sampling protocol, IRI adds +0.30, uniform IRI +1.80,
   C-IRI +0.97 and VCD +0.47 accuracy. Under greedy decoding all four are ≤ 0: −0.13, −0.23, −0.20 and −1.43.
 - **Temperature alone does more.** Simply sampling at T=0.5 gives +2.63, more than any intervention.
-- **Qwen's greedy and sampling generations are still running.** `scripts/rethink_analysis.py` will add them.
+- **Qwen2.5-VL-3B shows the same pattern.** IRI adds +0.40 [+0.10, +0.73] under sampling and −0.10 under greedy;
+  C-IRI adds +0.20 and −0.17. Greedy decoding with no intervention beats sampling by +1.93 (86.60 vs 84.67).
 
 ## ERB as a method: generation check and what it does achieve
 
