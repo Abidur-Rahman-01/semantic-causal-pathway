@@ -125,6 +125,23 @@ def figures(model: str, results: dict, out: Path):
     fig.savefig(out / "lens_trajectory.png", dpi=160)
     plt.close(fig)
 
+    share = layers.get("present_share_repope")
+    if share:
+        fig, ax = plt.subplots(figsize=(6, 4))
+        colors = {"tp": "#2a9d8f", "true_miss": "#e76f51", "tn": "#264653", "true_false_yes": "#f4a261"}
+        counts = layers.get("present_share_counts", {})
+        for key, values in share.items():
+            ax.plot(np.arange(len(values)), values, label=f"{key} (n={counts.get(key, '?')})", color=colors.get(key))
+        ax.set_xlabel("residual stream after layer l")
+        ax.set_ylabel("% called present by the layer-l probe (dev threshold)")
+        ax.set_title(f"{model}: per-item evidence by greedy outcome (RePOPE labels)")
+        ax.set_ylim(0, 100)
+        ax.legend(fontsize=8)
+        ax.grid(alpha=0.3)
+        fig.tight_layout()
+        fig.savefig(out / "present_share.png", dpi=160)
+        plt.close(fig)
+
     bins = results["errors"]["pope"].get("fn_by_area_quintile")
     if bins:
         fig, ax = plt.subplots(figsize=(6, 4))

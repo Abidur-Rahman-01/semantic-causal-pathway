@@ -442,6 +442,43 @@ class YesShiftTests(unittest.TestCase):
         self.assertLess(curve[1]["accuracy"]["clean"], curve[0]["accuracy"]["clean"])
 
 
+class ReviewFixTests(unittest.TestCase):
+    def test_method_without_dev_scores_is_compared_at_native_thresholds(self):
+        from fcct.rb_analysis import evaluate
+        y = np.array([True, True, False, False] * 25)
+        groups = np.repeat(np.arange(50), 2)
+        output = np.where(y, 1.0, -1.0) + np.tile([0.0, -1.5, 0.0, 0.0], 25)  # one miss per 4 at tau=0
+        other = np.where(y, 1.0, -1.0)
+        calibration = {"output": {"tau": -2.0, "platt": None}, "other": {"tau": None, "platt": None}}
+        config = {"bootstrap": 20, "seed": 17}
+        out = evaluate({"output": output, "other": other}, y, groups, {"all": np.ones(100, bool)}, calibration, config)
+        native_gap = 100 * (np.mean((other > 0) == y) - np.mean((output > 0) == y))
+        self.assertAlmostEqual(out["all"]["other"]["delta_accuracy_vs_output"]["estimate"], native_gap)
+
+    def test_area_bins_use_unique_positives_and_half_open_edges(self):
+        from fcct.rb_analysis import area_bins
+        area = np.array([0.1, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0])
+        missed = np.array([True] * 11)
+        keys = [("i", k) for k in range(11)]
+        keys[1] = keys[0]  # a duplicate positive (POPE repeats positives per split)
+        bins = area_bins(area, missed, missed, keys, minimum=5)
+        self.assertEqual(sum(b["n"] for b in bins), 10)
+
+    def test_layerwise_present_share_uses_dev_thresholds(self):
+        from fcct.rb_analysis import layerwise_present_share
+        dev_y = np.array([True, False, True, False])
+        probes = {0: {"dev": np.array([1.0, -1.0, 2.0, -2.0]), "test": np.array([0.5, -0.5, 3.0])},
+                  1: {"dev": np.array([-1.0, 1.0, -2.0, 2.0]), "test": np.array([0.5, -0.5, 3.0])}}
+        share = layerwise_present_share(probes, dev_y, {"g": np.array([True, True, False])})
+        self.assertEqual(share["g"][0], 50.0)   # layer 0: tau between -1 and 1 -> 0.5 present, -0.5 absent
+        self.assertEqual(len(share["g"]), 2)
+
+    def test_optimal_yes_ratio(self):
+        from fcct.rb_analysis import optimal_yes_ratio
+        scores = np.array([3.0, 2.0, 1.0, -1.0])
+        self.assertAlmostEqual(optimal_yes_ratio(scores, np.array([True, True, True, False])), 75.0)
+
+
 class AnalysisTests(unittest.TestCase):
     def test_analysis_smoke(self):
         import json

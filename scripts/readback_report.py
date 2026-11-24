@@ -66,6 +66,21 @@ def main():
                        f"{t['repope']['all'][k]['auroc']:.2f} | {t['repope']['adversarial'][k]['auroc']:.2f} | {d('pope')} | {d('repope')} |")
         out.append("")
 
+    out += ["### Per-item check for late override (RePOPE outcomes of the greedy answer, unique questions)", "",
+            "Share (%) of items the layer-l probe calls present at a dev-chosen threshold, at selected layers.", ""]
+    for m, (r, _) in loaded.items():
+        share = r["layers"].get("present_share_repope")
+        if not share:
+            continue
+        n = len(next(iter(share.values())))
+        picks = sorted({n // 4, n // 2, (3 * n) // 4, r["selection"]["probe_best_layer"], n - 1})
+        out += [f"**{MODELS[m]}** (counts {r['layers']['present_share_counts']})", "",
+                "| Group | " + " | ".join(f"L{l}" for l in picks) + " | max over layers |",
+                "|---|" + "---:|" * (len(picks) + 1)]
+        for g, values in share.items():
+            out.append(f"| {g} | " + " | ".join(f"{values[l]:.1f}" for l in picks) + f" | {max(values):.1f} |")
+        out.append("")
+
     out += ["## 3. Popular split: gains track the object-identity prior", "", "| Model | Output | Object prior only | Output + prior | ERB-P |",
             "|---|---:|---:|---:|---:|"]
     for m, (r, _) in loaded.items():
@@ -96,6 +111,13 @@ def main():
     out.append("")
 
     out += ["## 5. Does POPE reward a pure shift toward 'yes'? (same questions, two label sets)", "",
+            "| Model | Subset | Native yes % | Accuracy-maximising yes % (POPE labels) | (RePOPE labels) |", "|---|---|---:|---:|---:|"]
+    for m, (_, dg) in loaded.items():
+        for subset, block in (dg or {}).get("yes_shift", {}).items():
+            if "optimal_yes_ratio" in block:
+                out.append(f"| {MODELS[m]} | {subset} | {block['native_yes_ratio']:.1f} | {block['optimal_yes_ratio']['pope']:.1f} | "
+                           f"{block['optimal_yes_ratio']['repope']:.1f} |")
+    out += ["",
             "| Model | Subset | Yes-ratio | Acc. POPE labels | Acc. RePOPE labels |", "|---|---|---:|---:|---:|"]
     for m, (_, dg) in loaded.items():
         if not dg or "yes_shift" not in dg:
@@ -107,11 +129,13 @@ def main():
     out.append("")
 
     out += ["## 6. Thresholded accuracy (dev-selected τ per method; native = score > 0)", "",
-            "| Model | Labels | Split | Method | Acc@dev τ | Yes % | FN | FP | Acc native | ΔAcc vs output [95% CI] | McNemar p |",
-            "|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|"]
+            "Methods without dev scores are compared native-vs-native. McNemar p ignores image clustering (anti-conservative); "
+            "prefer the clustered CI.", "",
+            "| Model | Labels | Split | Method | Acc@dev τ | Yes % | FN | FP | Acc native | Acc @ output's yes-ratio | ΔAcc vs output [95% CI] | McNemar p |",
+            "|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for m, (r, _) in loaded.items():
         for ls in ("pope", "repope"):
-            for split in ("adversarial", "all"):
+            for split in ("random", "popular", "adversarial", "all"):
                 for k in ("output", "erb_p", "erb_ll", "output_plus_prior", "iri_paper", "c_iri", "vcd"):
                     row = r["test"][ls][split].get(k)
                     if not row:
@@ -121,7 +145,7 @@ def main():
                     p = f"{row['mcnemar_vs_output']['p_value']:.3g}" if k != "output" else "—"
                     out.append(f"| {MODELS[m]} | {ls} | {split} | {NAMES[k]}{'' if row['at_dev_tau'] else ' (native τ)'} | "
                                f"{at['accuracy']:.2f} | {at['yes_ratio']:.1f} | {at['fn']} | {at['fp']} | "
-                               f"{row['native']['accuracy']:.2f} | {d} | {p} |")
+                               f"{row['native']['accuracy']:.2f} | {row['matched_yes_ratio_accuracy']:.2f} | {d} | {p} |")
     out.append("")
     path = ROOT / "outputs/readback/summary.md"
     path.write_text("\n".join(out), encoding="utf-8")

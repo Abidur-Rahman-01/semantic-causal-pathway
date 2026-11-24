@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT / "src"))
 import numpy as np
 
 from fcct.io import read_jsonl, write_json
-from fcct.rb_analysis import label_audit, yes_shift_curve
+from fcct.rb_analysis import label_audit, optimal_yes_ratio, yes_shift_curve
 from fcct.rb_data import question_object
 
 
@@ -76,6 +76,8 @@ def main():
     for name in ("adversarial", "all"):
         mask = keep & ((split == name) if name != "all" else True)
         diagnosis["yes_shift"][name] = {"n": int(mask.sum()), "label_yes_ratio": {k: 100 * float(v[mask].mean()) for k, v in labelsets.items()},
+                                        "native_yes_ratio": 100 * float(np.mean(scores["output"][mask] > 0)),
+                                        "optimal_yes_ratio": {k: optimal_yes_ratio(scores["output"][mask], v[mask]) for k, v in labelsets.items()},
                                         "curve": yes_shift_curve(scores["output"][mask], {k: v[mask] for k, v in labelsets.items()},
                                                                  [0.0, 0.025, 0.05, 0.075, 0.10])}
     write_json(root / "diagnosis.json", diagnosis)

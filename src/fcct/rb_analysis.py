@@ -158,8 +158,9 @@ def evaluate(scores: dict, labels, groups, subsets: dict, calibration: dict, con
                 row["delta_auroc_vs_output"] = scale(M.cluster_bootstrap(
                     lambda idx: M.auroc(s[idx], y[idx]) - M.auroc(reference[idx], y[idx]), g,
                     config["bootstrap"], config["seed"]), 100)
-                tau = cal["tau"] if cal["tau"] is not None else 0.0
-                correct, correct_ref = (s > tau) == y, (reference > ref_tau) == y
+                # Methods without dev scores have no tuned threshold: compare native against native.
+                tau, base_tau = (cal["tau"], ref_tau) if cal["tau"] is not None else (0.0, 0.0)
+                correct, correct_ref = (s > tau) == y, (reference > base_tau) == y
                 row["delta_accuracy_vs_output"] = scale(M.cluster_bootstrap(
                     lambda idx: correct[idx].mean() - correct_ref[idx].mean(), g, config["bootstrap"], config["seed"]), 100)
                 row["mcnemar_vs_output"] = M.mcnemar(correct, correct_ref)
@@ -177,7 +178,42 @@ def calibrate(dev_scores, y_dev) -> dict:
     return {"tau": M.best_threshold(dev_scores, y_dev), "platt": M.platt_fit(dev_scores, y_dev)}
 
 
-def error_analysis(test, scores, calibration, labels, areas: dict, mask) -> dict:
+def area_bins(area, missed_output, missed_erb, keys, minimum: int = 50) -> list[dict] | None:
+    """Miss rates by object-area quintile over unique positives (POPE repeats positives per split).
+    Bins are half-open [lo, hi) except the last, so no item is counted twice."""
+    first = {}
+    for i, key in enumerate(keys):
+        first.setdefault(key, i)
+    idx = np.array(sorted(first.values()), dtype=int)
+    area, missed_output, missed_erb = np.asarray(area)[idx], np.asarray(missed_output)[idx], np.asarray(missed_erb)[idx]
+    if len(idx) < minimum:
+        return None
+    edges = np.quantile(area, [0, 0.2, 0.4, 0.6, 0.8, 1.0])
+    bins = []
+    for k, (lo, hi) in enumerate(zip(edges[:-1], edges[1:])):
+        sel = (area >= lo) & ((area < hi) if k < 4 else (area <= hi))
+        bins.append({"area_lo": float(lo), "area_hi": float(hi), "n": int(sel.sum()),
+                     "output_fn_rate": 100 * float(np.mean(missed_output[sel])) if sel.any() else None,
+                     "erb_fn_rate": 100 * float(np.mean(missed_erb[sel])) if sel.any() else None})
+    return bins
+
+
+def layerwise_present_share(probes: dict, dev_y, groups: dict) -> dict:
+    """Per layer, the share (%) of each group's items that the layer's probe calls present at a
+    threshold chosen on dev for that layer. A late override would show as a high mid-layer share
+    for missed objects that falls at the last layers."""
+    taus = {l: M.best_threshold(probes[l]["dev"], dev_y) for l in sorted(probes)}
+    return {name: [100 * float(np.mean(probes[l]["test"][mask] > taus[l])) for l in sorted(probes)]
+            for name, mask in groups.items() if mask.any()}
+
+
+def optimal_yes_ratio(scores, labels) -> float:
+    """Yes-ratio (%) at the accuracy-maximising threshold."""
+    scores = np.asarray(scores, dtype=np.float64)
+    return 100 * float(np.mean(scores > M.best_threshold(scores, labels)))
+
+
+def error_analysis(test, scores, calibration, labels, areas: dict, mask, keys) -> dict:
     """Which output errors does ERB fix, at each method's dev threshold; FN by object size."""
     out_pred = scores["output"] > calibration["output"]["tau"]
     erb_pred = scores["erb_p"] > calibration["erb_p"]["tau"]
@@ -190,15 +226,9 @@ def error_analysis(test, scores, calibration, labels, areas: dict, mask) -> dict
               "erb_new_fp": int((mask & ~y & ~out_pred & erb_pred).sum())}
     ids = np.array(test["ids"])
     area = np.array([areas.get(i, np.nan) for i in ids])
-    positives = mask & y & np.isfinite(area)
-    if positives.sum() >= 50:
-        edges = np.quantile(area[positives], [0, 0.2, 0.4, 0.6, 0.8, 1.0])
-        bins = []
-        for lo, hi in zip(edges[:-1], edges[1:]):
-            sel = positives & (area >= lo) & (area <= hi)
-            bins.append({"area_lo": float(lo), "area_hi": float(hi), "n": int(sel.sum()),
-                         "output_fn_rate": 100 * float(np.mean(~out_pred[sel])),
-                         "erb_fn_rate": 100 * float(np.mean(~erb_pred[sel]))})
+    positives = np.flatnonzero(mask & y & np.isfinite(area))
+    bins = area_bins(area[positives], ~out_pred[positives], ~erb_pred[positives], [keys[i] for i in positives])
+    if bins:
         result["fn_by_area_quintile"] = bins
     groups = {"tp": mask & y & out_pred, "fn": fn, "tn": mask & ~y & ~out_pred, "fp": fp}
     result["mean_lens_by_outcome"] = {k: test["lens"][v].mean(0).tolist() for k, v in groups.items() if v.any()}
@@ -319,9 +349,22 @@ def run_analysis(root: Path, data: dict, repope: dict, areas: dict, config: dict
     re_subsets = {s: m & keep for s, m in subsets.items()}
     results_test["repope"] = evaluate(test_scores, re_labels, test["groups"], re_subsets, calibration, config)
 
-    errors = {"pope": error_analysis(test, test_scores, calibration, test["y"], areas, subsets["all"]),
-              "repope": error_analysis(test, test_scores, calibration, re_labels, areas, re_subsets["all"]),
-              "pope_adversarial": error_analysis(test, test_scores, calibration, test["y"], areas, subsets["adversarial"])}
+    keys = [(r["image_id"], question_object(r), r["label"]) for r in data["test"]]
+    errors = {"pope": error_analysis(test, test_scores, calibration, test["y"], areas, subsets["all"], keys),
+              "repope": error_analysis(test, test_scores, calibration, re_labels, areas, re_subsets["all"], keys),
+              "pope_adversarial": error_analysis(test, test_scores, calibration, test["y"], areas, subsets["adversarial"], keys)}
+
+    # Per-item test of late override on RePOPE-confirmed outcomes of the greedy answer, unique questions.
+    first = {}
+    for i, key in enumerate(keys):
+        first.setdefault(key, i)
+    unique = np.zeros(len(keys), bool)
+    unique[list(first.values())] = True
+    says_yes = test["margin"] > 0
+    outcome = {"true_miss": unique & keep & re_labels & ~says_yes, "tp": unique & keep & re_labels & says_yes,
+               "tn": unique & keep & ~re_labels & ~says_yes, "true_false_yes": unique & keep & ~re_labels & says_yes}
+    layers["present_share_repope"] = layerwise_present_share(probes, dev["y"], outcome)
+    layers["present_share_counts"] = {k: int(v.sum()) for k, v in outcome.items()}
 
     threshold = config["go_min_delta_auroc"]
     checks = {}
