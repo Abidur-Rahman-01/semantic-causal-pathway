@@ -243,5 +243,183 @@ class DataTests(unittest.TestCase):
         self.assertEqual(object_area(pope_rows, index), {"p": (100 + 150) / 5000})
 
 
+def rmsnorm(x, weight, eps):
+    x = np.asarray(x, dtype=np.float64)
+    return x / np.sqrt((x * x).mean(-1, keepdims=True) + eps) * weight
+
+
+def lse(x):
+    m = x.max(-1, keepdims=True)
+    return (m + np.log(np.exp(x - m).sum(-1, keepdims=True)))[..., 0]
+
+
+class ToyLanguageModel:
+    """Fake backend: ``backend.model(**batch)`` runs residual MLP layers, final RMSNorm, lm_head."""
+
+    def __init__(self, layers=4, dim=8, vocab=6, seed=0):
+        import torch
+        from torch import nn
+        from types import SimpleNamespace
+        torch.manual_seed(seed)
+
+        class Layer(nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.fc = nn.Linear(dim, dim)
+
+            def forward(self, x):
+                return (x + torch.tanh(self.fc(x)),)  # tuple output, like HF decoder layers
+
+        class Norm(nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.weight = nn.Parameter(torch.rand(dim) + 0.5)
+                self.variance_epsilon = 1e-6
+
+            def forward(self, x):
+                return x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + self.variance_epsilon) * self.weight
+
+        layers_list = nn.ModuleList(Layer() for _ in range(layers))
+        norm, head = Norm(), nn.Linear(dim, vocab, bias=False)
+
+        class Model(nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.model = SimpleNamespace(language_model=SimpleNamespace(norm=norm, layers=layers_list))
+                self.lm_head = head
+                self.mods = nn.ModuleList([layers_list, norm, head])
+
+            def forward(self, inputs_embeds, use_cache=False, logits_to_keep=1):
+                h = inputs_embeds
+                for layer in layers_list:
+                    h = layer(h)[0]
+                return SimpleNamespace(logits=head(norm(h))[:, -logits_to_keep:])
+
+        self.model, self.layers = Model(), layers_list
+        self.yes_ids, self.no_ids = [1, 2], [4]
+
+
+class FeatureTests(unittest.TestCase):
+    def test_lens_reproduces_final_margin_toy(self):
+        from fcct.rb_features import lens_margins
+        rng = np.random.default_rng(5)
+        H = rng.normal(size=(7, 3, 16)).astype(np.float16)
+        head = {"norm_weight": rng.random(16) + 0.5, "eps": 1e-5,
+                "w_yes": rng.normal(size=(2, 16)), "w_no": rng.normal(size=(1, 16))}
+        normed = rmsnorm(H.astype(np.float64), head["norm_weight"], head["eps"])
+        expected = lse(normed @ head["w_yes"].T) - lse(normed @ head["w_no"].T)
+        np.testing.assert_allclose(lens_margins(H, head), expected, rtol=1e-5, atol=1e-5)
+
+    def test_capture_hooks_toy(self):
+        import torch
+        from fcct.rb_features import capture_last_token, export_head, lens_margins
+        backend = ToyLanguageModel()
+        x = torch.randn(1, 5, 8)
+        hidden, margin = capture_last_token(backend, {"inputs_embeds": x})
+        self.assertEqual(hidden.shape, (5, 8))
+        self.assertEqual(hidden.dtype, np.float16)
+        np.testing.assert_allclose(hidden[0], x[0, -1].numpy(), atol=1e-3)
+        h = x
+        for i, layer in enumerate(backend.layers):
+            h = layer(h)[0]
+            np.testing.assert_allclose(hidden[i + 1], h[0, -1].detach().numpy(), atol=2e-3)
+        logits = backend.model(inputs_embeds=x).logits[0, -1].detach().double()
+        expected = float(torch.logsumexp(logits[[1, 2]], 0) - torch.logsumexp(logits[[4]], 0))
+        self.assertAlmostEqual(margin, expected, places=4)
+        lens = lens_margins(hidden[None], export_head(backend))
+        self.assertAlmostEqual(lens[0, -1], margin, delta=0.02)  # fp16 storage of the last layer
+
+    def test_shardstore_resume(self):
+        import tempfile
+        from fcct.rb_features import ShardStore
+        rows = [{"sample_id": f"s{i}"} for i in range(1200)]
+        with tempfile.TemporaryDirectory() as tmp:
+            store = ShardStore(Path(tmp), rows, model="toy", shard=500)
+            self.assertEqual(store.pending_shards(), [0, 1, 2])
+            store.write(0, np.ones((500, 3, 4), np.float16), np.zeros(500, np.float32))
+            (Path(tmp) / "hidden_00001.npy.tmp.npy").write_bytes(b"partial")  # interrupted write
+            again = ShardStore(Path(tmp), rows, model="toy", shard=500)
+            self.assertEqual(again.pending_shards(), [1, 2])
+            with self.assertRaises(ValueError):
+                again.write(1, np.ones((499, 3, 4), np.float16), np.zeros(499, np.float32))
+            again.write(1, np.full((500, 3, 4), 2, np.float16), np.ones(500, np.float32))
+            again.write(2, np.full((200, 3, 4), 3, np.float16), np.ones(200, np.float32))
+            self.assertEqual(again.pending_shards(), [])
+            layer = again.load_layer(1)
+            self.assertEqual(layer.shape, (1200, 4))
+            self.assertEqual(float(layer[600, 0]), 2.0)
+            self.assertEqual(again.load_margins().shape, (1200,))
+            with self.assertRaises(ValueError):
+                ShardStore(Path(tmp), rows[:-1], model="toy", shard=500)
+            with self.assertRaises(ValueError):
+                ShardStore(Path(tmp), rows, model="other", shard=500)
+
+
+def synthetic_study(tmp: Path, n_layers=6, dim=12, seed=0):
+    """Feature stores where mid layers carry more signal than the output margin."""
+    from fcct.rb_features import ShardStore
+    rng = np.random.default_rng(seed)
+    data, signal = {}, None
+    for split, images in (("probe_train", 300), ("dev", 120), ("test", 150)):
+        rows, hidden, margins = [], [], []
+        for image in range(images):
+            for k in range(4):
+                label = k % 2 == 0
+                kind = ("random", "popular", "adversarial")[(image + k) % 3]
+                rows.append({"sample_id": f"{split}-{image}-{k}", "image_id": image + 10_000 * len(split),
+                             "label": "yes" if label else "no", "split": kind if (split == "test" or not label) else "present",
+                             "question_id": len(rows) + 1, "question": "Is there a dog in the image?",
+                             "image": f"images/{image}.jpg"})
+                y = 1.0 if label else -1.0
+                h = rng.normal(size=(n_layers + 1, dim))
+                strength = np.array([0.0, 0.5, 2.0, 2.0, 1.0, 0.5, 0.3][:n_layers + 1])
+                h[:, 0] += strength * y
+                hidden.append(h)
+                margins.append(0.3 * y + rng.normal())
+        store = ShardStore(tmp / "features" / split, rows, model="toy", shard=128)
+        hidden, margins = np.stack(hidden).astype(np.float16), np.asarray(margins, np.float32)
+        for i in range(store.count):
+            store.write(i, hidden[store.rows_of(i)], margins[store.rows_of(i)])
+        data[split] = rows
+    head = {"norm_weight": np.ones(dim), "eps": 1e-6, "w_yes": rng.normal(size=(1, dim)), "w_no": rng.normal(size=(1, dim))}
+    np.savez(tmp / "head.npz", **head)
+    repope = {r["sample_id"]: r["label"] for r in data["test"] if r["image_id"] % 3 != 0}  # drop some images
+    return data, repope
+
+
+class AnalysisTests(unittest.TestCase):
+    def test_analysis_smoke(self):
+        import json
+        import tempfile
+        from fcct.rb_analysis import run_analysis
+        config = {"l2_grid": [1e-3, 1e-1], "window_widths": [1, 3], "betas": [0.5, 2.0], "bootstrap": 50,
+                  "folds": 3, "seed": 17, "go_min_delta_auroc": 2.0}
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:  # Windows keeps memmaps locked
+            tmp = Path(tmp)
+            data, repope = synthetic_study(tmp)
+            results = run_analysis(tmp, data, repope, areas={}, config=config, external={})
+            test = results["test"]["pope"]["all"]
+            self.assertGreater(test["erb_p"]["auroc"], test["output"]["auroc"] + 5)
+            self.assertIn(results["go"]["decision"], ("GO", "NO-GO"))
+            self.assertEqual(results["selection"]["probe_best_layer"] in (2, 3), True)
+            self.assertEqual(len(results["layers"]["probe_test_auroc"]), 7)
+            self.assertIn("delta_auroc_vs_output", test["erb_p"])
+            self.assertLessEqual(test["erb_p"]["delta_auroc_vs_output"]["lo"], test["erb_p"]["delta_auroc_vs_output"]["hi"])
+            self.assertEqual(results["test"]["repope"]["all"]["output"]["n"], len(repope))
+            json.dumps(results, allow_nan=False)  # serialisable, no NaN
+            self.assertTrue((tmp / "erb_params.npz").exists())
+
+            # The live scorer (used during generation) reproduces the batch ERB-P scores.
+            from fcct.rb_features import ShardStore
+            from fcct.rb_methods import ERBScorer
+            scorer = ERBScorer.load(tmp / "erb_params.npz")
+            store = ShardStore(tmp / "features" / "test", data["test"], model="toy", shard=128)
+            hidden = np.load(tmp / "features" / "test" / "hidden_00000.npy")
+            margins = store.load_margins()
+            batch_scores = np.load(tmp / "test_scores.npz")["erb_p"]
+            for row in (0, 5, 77):
+                self.assertAlmostEqual(scorer.score(hidden[row], margins[row]), batch_scores[row], places=3)
+
+
 if __name__ == "__main__":
     unittest.main()
