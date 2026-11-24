@@ -205,6 +205,40 @@ def error_analysis(test, scores, calibration, labels, areas: dict, mask) -> dict
     return result
 
 
+def label_audit(rows, margins: dict, tau: float, repope: dict) -> dict:
+    """Classify the model's POPE errors with RePOPE labels, counting each (image, object,
+    label) question once (POPE repeats every positive in all three splits).
+
+    misses: POPE 'yes' answered no -> true_miss (RePOPE yes) / label_error (RePOPE no) /
+    removed_ambiguous (dropped by RePOPE). false_yes: the same for POPE 'no' answered yes.
+    """
+    from .rb_data import question_object
+    order = {"random": 0, "popular": 1, "adversarial": 2}
+    unique = {}
+    for row in sorted(rows, key=lambda r: order.get(r["split"], 3)):
+        unique.setdefault((row["image_id"], question_object(row), row["label"]), row)
+    misses = {"total": 0, "true_miss": 0, "label_error": 0, "removed_ambiguous": 0}
+    false_yes = {"total": 0, "true_false_yes": 0, "label_error": 0, "removed_ambiguous": 0}
+    for row in unique.values():
+        says_yes = margins[row["sample_id"]] > tau
+        corrected = repope.get(row["sample_id"])
+        if row["label"] == "yes" and not says_yes:
+            bucket, true_key = misses, "true_miss"
+        elif row["label"] == "no" and says_yes:
+            bucket, true_key = false_yes, "true_false_yes"
+        else:
+            continue
+        bucket["total"] += 1
+        if corrected is None:
+            bucket["removed_ambiguous"] += 1
+        elif corrected == row["label"]:
+            bucket[true_key] += 1
+        else:
+            bucket["label_error"] += 1
+    return {"unique_questions": len(unique), "unique_positives": sum(k[2] == "yes" for k in unique),
+            "misses": misses, "false_yes": false_yes}
+
+
 # ----------------------------------------------------------------------------- driver
 
 def run_analysis(root: Path, data: dict, repope: dict, areas: dict, config: dict, external: dict,

@@ -409,6 +409,26 @@ def synthetic_study(tmp: Path, n_layers=6, dim=12, seed=0):
     return data, repope
 
 
+class LabelAuditTests(unittest.TestCase):
+    def test_label_audit_dedupes_positives_and_splits_errors(self):
+        from fcct.rb_analysis import label_audit
+        def row(sid, split, image, q, label):
+            return {"sample_id": sid, "split": split, "image_id": image, "question": q, "label": label}
+        rows = [row("r1", "random", 1, "Is there a dog in the image?", "yes"),      # miss, truly present
+                row("p1", "popular", 1, "Is there a dog in the image?", "yes"),     # duplicate of r1
+                row("r2", "random", 1, "Is there a cat in the image?", "yes"),      # miss, RePOPE says absent
+                row("r3", "random", 2, "Is there a cup in the image?", "yes"),      # miss, removed (ambiguous)
+                row("r4", "random", 2, "Is there a car in the image?", "yes"),      # hit
+                row("r5", "random", 2, "Is there a bus in the image?", "no"),       # false yes, RePOPE says present
+                row("a5", "adversarial", 2, "Is there a van in the image?", "no")]  # false yes, truly absent
+        margins = {"r1": -2.0, "p1": -2.0, "r2": -1.0, "r3": -0.5, "r4": 3.0, "r5": 1.0, "a5": 2.0}
+        repope = {"r1": "yes", "p1": "yes", "r2": "no", "r4": "yes", "r5": "yes", "a5": "no"}
+        audit = label_audit(rows, margins, tau=0.0, repope=repope)
+        self.assertEqual(audit["unique_positives"], 4)
+        self.assertEqual(audit["misses"], {"total": 3, "true_miss": 1, "label_error": 1, "removed_ambiguous": 1})
+        self.assertEqual(audit["false_yes"], {"total": 2, "true_false_yes": 1, "label_error": 1, "removed_ambiguous": 0})
+
+
 class AnalysisTests(unittest.TestCase):
     def test_analysis_smoke(self):
         import json
