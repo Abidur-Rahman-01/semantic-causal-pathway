@@ -160,7 +160,7 @@ def figures(model: str, results: dict, out: Path):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--model", required=True, choices=["llava", "qwen"])
+    parser.add_argument("--model", required=True, choices=["llava", "qwen", "qwen7b", "internvl"])
     parser.add_argument("--figures-only", action="store_true", help="Redraw figures and tables from results.json")
     args = parser.parse_args()
     root = ROOT / "outputs/readback" / args.model

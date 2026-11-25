@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-MODELS = {"llava": "LLaVA-1.5-7B", "qwen": "Qwen2.5-VL-3B"}
+MODELS = {"llava": "LLaVA-1.5-7B", "qwen": "Qwen2.5-VL-3B", "qwen7b": "Qwen2.5-VL-7B (int8)", "internvl": "InternVL3-8B (int8)"}
 NAMES = {"output": "Output margin", "probe_best": "Best probe (detector)", "lens_best": "Best logit-lens layer",
          "erb_ll": "ERB-LL (training-free)", "erb_p": "ERB-P (read-back)", "object_prior": "Object prior only",
          "output_plus_prior": "Output + object prior", "iri_paper": "IRI (paper weights)", "iri_uniform": "IRI uniform",

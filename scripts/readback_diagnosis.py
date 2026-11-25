@@ -46,7 +46,7 @@ def size_profile(rows, margins, tau, repope, areas) -> list[dict]:
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--model", required=True, choices=["llava", "qwen"])
+    parser.add_argument("--model", required=True, choices=["llava", "qwen", "qwen7b", "internvl"])
     args = parser.parse_args()
     root = ROOT / "outputs/readback" / args.model
     results = json.loads((root / "results.json").read_text(encoding="utf-8"))
