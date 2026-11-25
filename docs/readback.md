@@ -127,6 +127,31 @@ Combined with the rethink study's decoding results for LLaVA:
 - **Qwen2.5-VL-3B shows the same pattern.** IRI adds +0.40 [+0.10, +0.73] under sampling and −0.10 under greedy;
   C-IRI adds +0.20 and −0.17. Greedy decoding with no intervention beats sampling by +1.93 (86.60 vs 84.67).
 
+## Finding 6: the "encoded but disconnected" measurement is not diagnostic
+
+"Encoded but Disconnected" (arXiv 2610.00024, preprint, Sep 2026) reports that on POPE adversarial, middle layers
+"encode the ground-truth answer" in 68–91% of errors. Its test fires if the raw logit-lens full-vocabulary top token
+is a gold-answer token at any layer in a window. `scripts/readback_eas.py` reproduces this test on the saved
+residual streams, using all case and space variants of yes/no and greedy first-token errors. It then adds two null
+checks, fixed before the run (`outputs/readback/eas_reproduction.json`).
+
+| | LLaVA-1.5-7B (paper window L12–24) | Qwen2.5-VL-3B (window mapped by relative depth, L13–27) |
+|---|---|---|
+| Fires for the gold answer on errors (paper) | 72.6% (74.5%) — **reproduced** | 41.3% (paper's 7B: 91.0%; not comparable) |
+| Fires for the model's own **wrong** answer on the same errors | **81.9%** | 23.3% |
+| Gold minus wrong [95% CI, image-clustered] | **−9.3 [−14.5, −3.9]** | +18.0 [+10.4, +25.6] |
+| Fires for the false POPE gold on RePOPE label errors, minus on true errors | **+24.0 [+15.1, +32.3]** | −6.2 [−16.8, +5.3] |
+| "Encoded-but-disconnected" errors, POPE → RePOPE labels | 357 → 181 | 0 → 0 |
+| Pre-registered verdict | **non-diagnostic** | non-diagnostic (label-error check only; CI includes 0) |
+
+**LLaVA.** The test fires more often for the answer the model got wrong than for the gold answer. It fires for both
+"yes" and "no" in 54.5% of errors. It "finds" the gold answer most often exactly where POPE's gold label is false
+(88.5%). On LLaVA, "encoded but disconnected" reflects how often yes/no tokens become the lens top-1 somewhere in a
+13-layer window, not hidden knowledge of the answer.
+
+**Qwen-3B.** The test prefers the gold answer, but it cannot separate true errors from label errors. The paper's
+91% figure was not reproduced, and our model is a different size, so no claim is made about the paper's Qwen-7B.
+
 ## ERB as a method: generation check and what it does achieve
 
 Applied live as a first-token logit offset, ERB-P's generated answers equal its score decisions on 500 of 500

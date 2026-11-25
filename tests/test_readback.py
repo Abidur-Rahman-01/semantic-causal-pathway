@@ -479,6 +479,49 @@ class ReviewFixTests(unittest.TestCase):
         self.assertAlmostEqual(optimal_yes_ratio(scores, np.array([True, True, True, False])), 75.0)
 
 
+class EncodedAnswerTests(unittest.TestCase):
+    """Reproduction of the 'encoded answer' (EAS) measurement of arXiv 2610.00024 and its nulls."""
+
+    def test_answer_token_sets_collect_case_and_space_variants(self):
+        from fcct.rb_eas import answer_token_sets
+
+        class Stub:
+            vocab = {0: "Yes", 1: " yes", 2: "YES", 3: "No", 4: " no", 5: "Nope", 6: "yesterday", 7: "no "}
+            def __len__(self):
+                return len(self.vocab)
+            def decode(self, ids):
+                return self.vocab[ids[0]]
+
+        sets = answer_token_sets(Stub())
+        self.assertEqual(sets["yes"], {0, 1, 2})
+        self.assertEqual(sets["no"], {3, 4, 7})
+
+    def test_lens_argmax_matches_manual(self):
+        import torch
+        from fcct.rb_eas import lens_argmax
+        rng = np.random.default_rng(7)
+        H = rng.normal(size=(5, 3, 8)).astype(np.float16)
+        w, W = rng.random(8) + 0.5, rng.normal(size=(11, 8)).astype(np.float32)
+        out = lens_argmax(H, w, 1e-6, torch.tensor(W), device="cpu")
+        x = H.astype(np.float64)
+        normed = x / np.sqrt((x * x).mean(-1, keepdims=True) + 1e-6) * w
+        np.testing.assert_array_equal(out, (normed @ W.T.astype(np.float64)).argmax(-1))
+
+    def test_eas_hits_any_layer_in_target_set(self):
+        from fcct.rb_eas import eas_hits
+        argmax = np.array([[5, 1, 9], [9, 9, 9], [2, 2, 3]])
+        targets = [{1, 2}, {1, 2}, {7}]
+        np.testing.assert_array_equal(eas_hits(argmax, targets), [True, False, False])
+
+    def test_classify_follows_algorithm_1(self):
+        from fcct.rb_eas import classify
+        pred_yes = np.array([True, False, False, True])
+        hit = np.array([False, True, False, True])
+        # Prior 'yes' (LLaVA in the paper): predicting the prior answer is Prior-Override.
+        self.assertEqual(classify(pred_yes, hit, prior="yes").tolist(), ["PO", "EBD", "PF", "PO"])
+        self.assertEqual(classify(pred_yes, hit, prior="no").tolist(), ["PF", "PO", "PO", "EBD"])
+
+
 class AnalysisTests(unittest.TestCase):
     def test_analysis_smoke(self):
         import json
