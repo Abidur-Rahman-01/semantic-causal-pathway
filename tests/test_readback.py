@@ -350,6 +350,21 @@ class FeatureTests(unittest.TestCase):
         self.assertEqual(module.lens_tolerance(torch.bfloat16), 0.30)  # Qwen bf16 logits round by up to ~0.12
         self.assertEqual(module.lens_tolerance(torch.float32), 0.05)
 
+    def test_extract_prompt_policy(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("readback_extract", ROOT / "scripts/readback_extract.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        row = {"question": "Can you see a dog in this image? Please answer only with yes or no."}
+        self.assertEqual(module.prompt_for(row, "dashb", " SUFFIX"), row["question"])
+        self.assertEqual(module.prompt_for({"question": "Is there a dog in the image?"}, "test", " SUFFIX"),
+                         "Is there a dog in the image? SUFFIX")
+        self.assertEqual(module.prompt_for(row, "dashb_swap", " SUFFIX"), row["question"])
+        self.assertEqual(module.prompt_for({"question": "Is there a dog in the image?"}, "test_swap", " S"),
+                         "Is there a dog in the image? S")
+        for split in ("dashb", "dashb_swap", "test_swap"):
+            self.assertIn(split, module.SPLIT_FILES)
+
     def test_shardstore_resume(self):
         import tempfile
         from fcct.rb_features import ShardStore
@@ -581,6 +596,44 @@ class DashBTests(unittest.TestCase):
             pq.write_table(bad, tmp / "bad.parquet")
             with self.assertRaises(Exception):
                 dashb_rows([tmp / "bad.parquet"], tmp / "images2", relative_to=tmp)
+
+
+class ClaimsTests(unittest.TestCase):
+    def test_swap_rows_never_keep_own_image_and_are_deterministic(self):
+        from fcct.rb_claims import swap_rows
+        rows = [{"sample_id": f"s{i}", "image_id": i // 2, "image": f"img{i // 2}.jpg", "image_sha256": str(i // 2),
+                 "label": "yes" if i % 2 else "no", "question": "q", "split": "adversarial"} for i in range(40)]
+        swapped = swap_rows(rows, seed=17)
+        self.assertEqual(swapped, swap_rows(rows, seed=17))
+        for original, new in zip(rows, swapped):
+            self.assertNotEqual(original["image_id"], new["image_id"])
+            self.assertEqual((original["label"], original["question"]), (new["label"], new["question"]))
+            self.assertEqual(new["sample_id"], original["sample_id"] + "-swap")
+            self.assertEqual(new["image"], f"img{new['image_id']}.jpg")
+
+    def test_correctness_targets_exclude_removed(self):
+        from fcct.rb_claims import correctness_targets
+        margin = np.array([1.0, -1.0, 2.0, -3.0])
+        labels = np.array(["yes", "yes", None, "no"], dtype=object)
+        keep, correct = correctness_targets(margin, labels)
+        np.testing.assert_array_equal(keep, [True, True, False, True])
+        np.testing.assert_array_equal(correct[keep], [True, False, True])
+
+    def test_decisions_follow_spec(self):
+        from fcct.rb_claims import decide_c1, decide_c2, decide_c3
+        self.assertEqual(decide_c1(10.0, None)["verdict"], "NON-DIAGNOSTIC")
+        self.assertEqual(decide_c1(10.1, None)["verdict"], "DIAGNOSTIC")
+        self.assertEqual(decide_c1(30.0, -10.0)["verdict"], "NON-DIAGNOSTIC")
+        self.assertEqual(decide_c1(30.0, -10.5)["verdict"], "DIAGNOSTIC")
+        ok = {"estimate": 2.0, "lo": 0.1, "hi": 3.0}
+        self.assertEqual(decide_c2(ok, 10.0, ok)["verdict"], "SUPPORTED")
+        self.assertEqual(decide_c2({"estimate": 1.99, "lo": 0.1, "hi": 3}, 10.0, ok)["verdict"], "NOT SUPPORTED")
+        self.assertEqual(decide_c2(ok, 10.0, {"estimate": 2.0, "lo": 0.0, "hi": 3})["verdict"], "SUPPORTED")
+        self.assertEqual(decide_c2(ok, 9.9, ok)["verdict"], "NOT SUPPORTED")
+        self.assertEqual(decide_c2({"estimate": 5.0, "lo": -0.1, "hi": 9}, 20.0, ok)["verdict"], "NOT SUPPORTED")
+        self.assertEqual(decide_c2(ok, 12.0, {"estimate": 1.5, "lo": 0.2, "hi": 3})["verdict"], "NOT SUPPORTED")
+        self.assertEqual(decide_c3(ok, 10.0)["verdict"], "SUPPORTED")
+        self.assertEqual(decide_c3({"estimate": 3.0, "lo": 0.0, "hi": 5}, 50.0)["verdict"], "NOT SUPPORTED")
 
 
 class AnalysisTests(unittest.TestCase):

@@ -60,7 +60,9 @@ Phase-1 evidence (`docs/readback.md`) already shows:
 | K2 | **Label validity** | C1–C3 | evaluate on RePOPE-corrected and DASH-B labels; split POPE errors into true / label-error / ambiguous |
 | K3 | **Object-prior baseline** | C2, C3 | logistic regression on object identity, trained on the same labels (on DASH-B, AUROC = 50 by design) |
 | K4 | **Threshold-free, calibrated readout** | C1–C3 | AUROC; thresholds chosen on dev only; matched yes-ratio |
-| K5 | **Control task (Hewitt & Liang)** | C2, C3 | each object category gets a fixed random binary label; the same probe is trained on it; selectivity = AUROC(task) − AUROC(control) |
+| K5 | **Image-swap control** (multimodal analogue of Hewitt & Liang control tasks) | C2, C3 | the same question asked about a different, randomly assigned image (derangement, seed 17), with the original label kept; selectivity = AUROC(real image) − AUROC(swapped image) for the same trained probe |
+
+*Amendment 2026-11-25, before any C2/C3 result:* a per-object random-label control task cannot discriminate here. The last-token state always encodes the queried object, so every linear probe solves that control, and selectivity would be about 0 by construction. The image swap isolates the signal that comes from the image.
 | K6 | **Output-confidence baseline** | C2, C3 | the model's own margin m (C2) or \|m\| (C3) |
 
 ## Claims and pre-registered decision rules
@@ -75,7 +77,7 @@ Phase-1 evidence (`docs/readback.md`) already shows:
   - and probe selectivity (K5) ≥ 10 AUROC points,
   - and the gain over output + prior (K3) is still ≥ 2.0.
 - **C3, error predictability.** The probe target is "the model's greedy answer is correct". **Supported** only if,
-  on clean labels, probe AUROC − \|m\|-confidence AUROC ≥ 2.0 with CI > 0, and selectivity ≥ 10.
+  on clean labels, probe AUROC − \|m\|-confidence AUROC ≥ 2.0 with CI > 0, and image-swap selectivity ≥ 10.
 
 ## Data
 

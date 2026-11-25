@@ -11,18 +11,27 @@ regular first-token scores.
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import json
+import os
 import sys
 import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
+os.environ["HF_HOME"] = str(ROOT / ".venv/hf_home")
+os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
 
 import numpy as np
 
-SPLIT_FILES = {"probe_train": "data/fcct/probe_train.jsonl", "dev": "data/fcct/val.jsonl", "test": "data/fcct/pope.jsonl"}
+SPLIT_FILES = {"probe_train": "data/fcct/probe_train.jsonl", "dev": "data/fcct/val.jsonl", "test": "data/fcct/pope.jsonl",
+               "dashb": "data/fcct/dashb.jsonl", "test_swap": "data/fcct/pope_adversarial_swap.jsonl",
+               "dashb_swap": "data/fcct/dashb_swap.jsonl"}
+
+
+def prompt_for(row, split: str, suffix: str) -> str:
+    """DASH-B questions carry the benchmark's own instruction; POPE-style questions get the study suffix."""
+    return row["question"] if split.startswith("dashb") else row["question"] + suffix
 TOLERANCE = 0.05  # cross-check against the rethink scores (same model, same dtype path)
 
 
@@ -31,13 +40,6 @@ def lens_tolerance(dtype) -> float:
     the model's own logits are rounded in its compute dtype (bf16 unit ~0.125 at |logit|~30)."""
     import torch
     return 0.30 if dtype == torch.bfloat16 else 0.05
-
-
-def rethink_module():
-    spec = importlib.util.spec_from_file_location("rethink", ROOT / "scripts/rethink.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 def check_head(path: Path, head: dict):
@@ -52,6 +54,9 @@ def check_head(path: Path, head: dict):
 
 def cross_check(out: Path, model: str, ids, margins):
     reference = out.parents[1] / "rethink" / model / "scores" / "regular.jsonl"
+    if not reference.exists():
+        print(json.dumps({"cross_check": f"skipped: no rethink reference for {model}"}), flush=True)
+        return None
     from fcct.io import read_results
     scores = {r["sample_id"]: r["lp_yes"] - r["lp_no"] for r in read_results(reference)}
     diffs = np.array([abs(scores[i] - m) for i, m in zip(ids, margins) if i in scores])
@@ -66,12 +71,16 @@ def cross_check(out: Path, model: str, ids, margins):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--model", required=True, choices=["llava", "qwen"])
+    parser.add_argument("--model", required=True, choices=["llava", "qwen", "qwen7b", "internvl"])
     parser.add_argument("--splits", nargs="+", default=["dev", "test", "probe_train"], choices=list(SPLIT_FILES))
     parser.add_argument("--shard", type=int, default=500)
+    parser.add_argument("--limit", type=int, help="Smoke test: first N rows per split (requires --output-root)")
+    parser.add_argument("--output-root", default="outputs/readback")
     args = parser.parse_args()
+    if args.limit is not None and args.output_root == "outputs/readback":
+        parser.error("--limit runs must use a separate --output-root")
 
-    rethink = rethink_module()
+    from fcct.vlm import load_backend
     from fcct.experiment import deterministic
     from fcct.io import read_jsonl, write_json
     from fcct.rb_features import ShardStore, capture_last_token, export_head, lens_margins
@@ -79,15 +88,17 @@ def main():
     study = json.loads((ROOT / "configs/rethink.json").read_text(encoding="utf-8"))
     deterministic(study["seed"])
     suffix = study["prompt_suffix"]
-    out = ROOT / "outputs/readback" / args.model
+    out = ROOT / args.output_root / args.model
     out.mkdir(parents=True, exist_ok=True)
-    backend = rethink.load_backend(args.model, study)
+    backend = load_backend(args.model, ROOT)
     head = export_head(backend)
     check_head(out / "head.npz", head)
     from PIL import Image
 
     for split in args.splits:
         rows = read_jsonl(ROOT / SPLIT_FILES[split])
+        if args.limit is not None:
+            rows = rows[:args.limit]
         store = ShardStore(out / "features" / split, rows, model=args.model, shard=args.shard)
         pending = store.pending_shards()
         print(f"[{args.model}] {split}: {len(rows)} rows, {len(pending)}/{store.count} shards pending", flush=True)
@@ -98,7 +109,7 @@ def main():
             for row in chunk:
                 with Image.open(ROOT / "data/fcct" / row["image"]) as source:
                     image = source.convert("RGB")
-                batch = backend.prepare(image, row["question"] + suffix)
+                batch = backend.prepare(image, prompt_for(row, split, suffix))
                 h, m = capture_last_token(backend, batch)
                 hidden.append(h)
                 margins.append(m)
@@ -110,9 +121,10 @@ def main():
             store.write(i, hidden, margins)
             print(f"[{args.model}] {split} shard {i + 1}/{store.count} ({len(chunk)} rows, "
                   f"{time.time() - start:.0f}s, lens max diff {worst:.4f})", flush=True)
-        if split == "test":
+        if split == "test" and args.limit is None:
             report = cross_check(out, args.model, store.ids, store.load_margins())
-            write_json(out / "features" / "test_cross_check.json", report)
+            if report is not None:
+                write_json(out / "features" / "test_cross_check.json", report)
     print("EXTRACT_COMPLETE", flush=True)
 
 
