@@ -73,6 +73,18 @@ def table(all_results: dict) -> str:
             out.append(f"| {NAMES[m]} | {b} | {c['error_rate']:.1f}% | {c['confidence_auroc']:.2f} | {c['probe_auroc']:.2f} (L{c['layer']}) | "
                        f"{c['probe_auroc_swapped_image']:.2f} | {c['swap_selectivity']:.1f} | {ci(c['delta_vs_confidence'])} | "
                        f"**{c['decision']['verdict']}** |")
+    out += ["", "## Read-back (ERB-P fitted on COCO probe-train/dev, applied unchanged)", "",
+            "| Model | Bench | Output AUROC | ERB-P AUROC | Δ [95% CI] | Acc output (yes %) | Acc ERB-P @ dev τ (yes %) | "
+            "Acc ERB-P @ output yes-ratio | Verdict |",
+            "|---|---|---:|---:|---:|---:|---:|---:|---|"]
+    for m, R in all_results.items():
+        for b in ("pope", "dashb"):
+            c = R[b].get("readback")
+            if c:
+                out.append(f"| {NAMES[m]} | {b} | {c['output_auroc']:.2f} | {c['erb_auroc']:.2f} | {ci(c['delta'])} | "
+                           f"{c['accuracy_output_native']:.2f} ({c['output_yes_ratio']:.1f}) | {c['accuracy_erb_dev_tau']:.2f} "
+                           f"({c['erb_yes_ratio_dev_tau']:.1f}) | {c['accuracy_erb_at_output_yes_ratio']:.2f} | "
+                           f"**{c['decision']['verdict']}** |")
     return "\n".join(out) + "\n"
 
 
