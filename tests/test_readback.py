@@ -636,6 +636,52 @@ class ClaimsTests(unittest.TestCase):
         self.assertEqual(decide_c3({"estimate": 3.0, "lo": 0.0, "hi": 5}, 50.0)["verdict"], "NOT SUPPORTED")
 
 
+class ClaimsSmokeTests(unittest.TestCase):
+    def test_claims_smoke(self):
+        import json
+        import tempfile
+        import torch
+        from fcct.rb_claims import run_claims, swap_rows
+        from fcct.rb_features import ShardStore
+
+        config = {"l2_grid": [1e-2], "bootstrap": 30, "seed": 17, "folds": 3}
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            tmp = Path(tmp)
+            data, repope = synthetic_study(tmp)
+            rng = np.random.default_rng(3)
+
+            def store(split, rows, signal):
+                hidden = rng.normal(size=(len(rows), 7, 12))
+                y = np.array([1.0 if r["label"] == "yes" else -1.0 for r in rows])
+                hidden[:, 2:4, 0] += signal * y[:, None]
+                margins = (0.3 * y + rng.normal(size=len(rows))).astype(np.float32)
+                st = ShardStore(tmp / "features" / split, rows, model="toy", shard=128)
+                for i in range(st.count):
+                    st.write(i, hidden[st.rows_of(i)].astype(np.float16), margins[st.rows_of(i)])
+
+            dashb = [{"sample_id": f"dashb-{i}", "image_id": f"d{i // 2}", "image": f"x{i // 2}.png",
+                      "image_sha256": "s", "object": ("dog", "cat", "cow")[i % 3], "label": "yes" if i % 2 else "no",
+                      "split": "dashb", "question": "Can you see a dog in this image?"} for i in range(240)]
+            adversarial = [r for r in data["test"] if r["split"] == "adversarial"]
+            for r in adversarial:
+                r.setdefault("image_sha256", "s")
+            data.update({"dashb": dashb, "test_swap": swap_rows(adversarial, 17), "dashb_swap": swap_rows(dashb, 17)})
+            store("dashb", dashb, 2.0)
+            store("test_swap", data["test_swap"], 0.0)
+            store("dashb_swap", data["dashb_swap"], 0.0)
+            unembed = torch.tensor(rng.normal(size=(6, 12)), dtype=torch.float32)
+            results = run_claims(tmp, data, repope, config, unembed, {"yes": {1, 2}, "no": {4}}, (1, 4), "yes",
+                                 log=lambda m: None)
+            for bench in ("pope", "dashb"):
+                for claim in ("C1", "C2", "C3"):
+                    self.assertIn(results[bench][claim]["decision"]["verdict"],
+                                  ("DIAGNOSTIC", "NON-DIAGNOSTIC", "SUPPORTED", "NOT SUPPORTED"))
+            c2 = results["dashb"]["C2"]
+            self.assertGreater(c2["probe_auroc"], c2["output_auroc"])
+            self.assertGreater(c2["swap_selectivity"], 5.0)
+            json.dumps(results, allow_nan=False)
+
+
 class AnalysisTests(unittest.TestCase):
     def test_analysis_smoke(self):
         import json
