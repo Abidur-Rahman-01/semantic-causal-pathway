@@ -236,4 +236,32 @@ def run_claims(root, data: dict, repope: dict, config: dict, unembed, answer_set
             c1 = _c1(S, data, "dashb", np.arange(n_dashb), S["dashb"]["y"], None, window, unembed, answer_sets,
                      device, config)
         results[bench] = {"C1": c1, "C2": c2, "C3": c3}
+        params = root / "erb_params.npz"
+        if params.exists():
+            results[bench]["readback"] = _readback(S, real, rows, y, groups, margin, params, config)
     return results
+
+
+def decide_readback(delta: dict) -> dict:
+    """Read-back works if ERB-P raises the answer's own AUROC by >= 2 points with CI > 0 (phase-1 rule)."""
+    works = delta["estimate"] >= 2.0 and delta["lo"] > 0
+    return {"verdict": "WORKS" if works else "DOES NOT WORK"}
+
+
+def _readback(S, real, rows, y, groups, margin, params_path, config) -> dict:
+    """ERB-P fitted on COCO probe-train/dev (phase 1), applied unchanged to this benchmark."""
+    from . import rb_metrics as M
+    from .rb_methods import ERBScorer
+    scorer = ERBScorer.load(params_path)
+    layers = S[real]["layers"]  # [L+1, n, D]
+    hidden = np.swapaxes(np.asarray(layers[:, rows]), 0, 1)
+    erb = np.array([scorer.score(hidden[i], margin[i]) for i in range(len(rows))])
+    yes_ratio = float(np.mean(margin > 0))
+    out = {"n": int(len(rows)), "output_auroc": 100 * M.auroc(margin, y), "erb_auroc": 100 * M.auroc(erb, y),
+           "delta": _delta(erb, margin, y, groups, config), "window": scorer.window,
+           "accuracy_output_native": 100 * float(np.mean((margin > 0) == y)), "output_yes_ratio": 100 * yes_ratio,
+           "accuracy_erb_dev_tau": 100 * float(np.mean((erb > scorer.tau) == y)),
+           "erb_yes_ratio_dev_tau": 100 * float(np.mean(erb > scorer.tau)),
+           "accuracy_erb_at_output_yes_ratio": 100 * float(np.mean((erb > M.threshold_for_yes_ratio(erb, yes_ratio)) == y))}
+    out["decision"] = decide_readback(out["delta"])
+    return out

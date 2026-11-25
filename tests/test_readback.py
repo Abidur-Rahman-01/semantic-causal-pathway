@@ -633,6 +633,10 @@ class ClaimsTests(unittest.TestCase):
         self.assertEqual(decide_c2({"estimate": 5.0, "lo": -0.1, "hi": 9}, 20.0, ok)["verdict"], "NOT SUPPORTED")
         self.assertEqual(decide_c2(ok, 12.0, {"estimate": 1.5, "lo": 0.2, "hi": 3})["verdict"], "NOT SUPPORTED")
         self.assertEqual(decide_c3(ok, 10.0)["verdict"], "SUPPORTED")
+        from fcct.rb_claims import decide_readback
+        self.assertEqual(decide_readback({"estimate": 2.0, "lo": 0.01, "hi": 3})["verdict"], "WORKS")
+        self.assertEqual(decide_readback({"estimate": 6.0, "lo": 0.0, "hi": 9})["verdict"], "DOES NOT WORK")
+        self.assertEqual(decide_readback({"estimate": 1.99, "lo": 0.5, "hi": 3})["verdict"], "DOES NOT WORK")
         self.assertEqual(decide_c3({"estimate": 3.0, "lo": 0.0, "hi": 5}, 50.0)["verdict"], "NOT SUPPORTED")
 
 
@@ -669,6 +673,10 @@ class ClaimsSmokeTests(unittest.TestCase):
             store("dashb", dashb, 2.0)
             store("test_swap", data["test_swap"], 0.0)
             store("dashb_swap", data["dashb_swap"], 0.0)
+            from fcct.rb_analysis import run_analysis
+            run_analysis(tmp, {k: data[k] for k in ("probe_train", "dev", "test")}, repope, areas={},
+                         config={"l2_grid": [1e-2], "window_widths": [1, 3], "betas": [1.0], "bootstrap": 20,
+                                 "folds": 3, "seed": 17, "go_min_delta_auroc": 2.0}, external={}, log=lambda m: None)
             unembed = torch.tensor(rng.normal(size=(6, 12)), dtype=torch.float32)
             results = run_claims(tmp, data, repope, config, unembed, {"yes": {1, 2}, "no": {4}}, (1, 4), "yes",
                                  log=lambda m: None)
@@ -679,6 +687,10 @@ class ClaimsSmokeTests(unittest.TestCase):
             c2 = results["dashb"]["C2"]
             self.assertGreater(c2["probe_auroc"], c2["output_auroc"])
             self.assertGreater(c2["swap_selectivity"], 5.0)
+            for bench in ("pope", "dashb"):
+                rb = results[bench]["readback"]
+                self.assertIn(rb["decision"]["verdict"], ("WORKS", "DOES NOT WORK"))
+                self.assertEqual(rb["n"], results[bench]["C2"]["n"])
             json.dumps(results, allow_nan=False)
 
 
