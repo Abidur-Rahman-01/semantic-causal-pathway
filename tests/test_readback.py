@@ -522,6 +522,67 @@ class EncodedAnswerTests(unittest.TestCase):
         self.assertEqual(classify(pred_yes, hit, prior="no").tolist(), ["PF", "PO", "PO", "EBD"])
 
 
+class AuditBackendTests(unittest.TestCase):
+    def test_registry_keys_and_windows(self):
+        from fcct.vlm import MODELS
+        self.assertEqual(set(MODELS), {"llava", "qwen", "qwen7b", "internvl"})
+        self.assertEqual(MODELS["llava"]["paper_window"], (12, 24))
+        self.assertEqual(MODELS["qwen7b"]["paper_window"], (10, 21))
+        self.assertEqual(MODELS["internvl"]["paper_window"], (6, 26))
+        for key in ("qwen7b", "internvl"):
+            self.assertEqual(len(MODELS[key]["revision"]), 40)
+            self.assertEqual(MODELS[key]["precision"], "int8")
+
+    def test_answer_id_lists_are_sorted_token_sets(self):
+        from fcct.vlm import answer_id_lists
+
+        class Stub:
+            vocab = {0: "No", 1: " yes", 2: "Yes", 3: "nope", 4: " NO"}
+            def __len__(self):
+                return 5
+            def decode(self, ids):
+                return self.vocab[ids[0]]
+
+        self.assertEqual(answer_id_lists(Stub()), ([1, 2], [0, 4]))
+
+
+class DashBTests(unittest.TestCase):
+    def test_dashb_rows_from_tiny_parquet(self):
+        import io
+        import tempfile
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+        from PIL import Image
+        from fcct.rb_data import dashb_rows
+
+        def png(color):
+            buffer = io.BytesIO()
+            Image.new("RGB", (4, 3), color).save(buffer, format="PNG")
+            return buffer.getvalue()
+
+        table = pa.table({"dataset": ["coco", "coco"], "object": ["dog", "cat"],
+                          "question": ["Can you see a dog in this image? Please answer only with yes or no.",
+                                       "Can you see a cat in this image? Please answer only with yes or no."],
+                          "answer": ["yes", "no"], "img_id": ["11", "12"], "question_id": [0, 1],
+                          "image": [{"bytes": png("red"), "path": "a.png"}, {"bytes": png("blue"), "path": "b.png"}]})
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            pq.write_table(table, tmp / "t.parquet")
+            rows = dashb_rows([tmp / "t.parquet"], tmp / "images", relative_to=tmp)
+            self.assertEqual([r["sample_id"] for r in rows], ["dashb-0", "dashb-1"])
+            self.assertEqual(rows[1]["label"], "no")
+            self.assertEqual(rows[0]["split"], "dashb")
+            self.assertTrue(rows[0]["question"].startswith("Can you see a dog"))
+            with Image.open(tmp / rows[0]["image"]) as image:
+                self.assertEqual(image.mode, "RGB")
+            self.assertEqual(len(rows[0]["image_sha256"]), 64)
+            bad = pa.table({**{k: table[k] for k in table.column_names if k != "image"},
+                            "image": [{"bytes": b"not an image", "path": "x"}, {"bytes": png("red"), "path": "y"}]})
+            pq.write_table(bad, tmp / "bad.parquet")
+            with self.assertRaises(Exception):
+                dashb_rows([tmp / "bad.parquet"], tmp / "images2", relative_to=tmp)
+
+
 class AnalysisTests(unittest.TestCase):
     def test_analysis_smoke(self):
         import json

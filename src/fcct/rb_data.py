@@ -127,3 +127,34 @@ def object_area(rows, index: dict) -> dict:
         if key in index["areas"]:
             out[r["sample_id"]] = index["areas"][key]
     return out
+
+
+def dashb_rows(parquet_paths, image_dir: Path, relative_to: Path) -> list[dict]:
+    """DASH-B questions (human-verified; balanced per object) with images written to ``image_dir``.
+
+    The question is kept verbatim (the benchmark's own prompt). Every image must decode to RGB.
+    """
+    import hashlib
+    import io
+
+    import pyarrow.parquet as pq
+    from PIL import Image
+
+    image_dir = Path(image_dir)
+    image_dir.mkdir(parents=True, exist_ok=True)
+    rows = []
+    for path in parquet_paths:
+        for item in pq.read_table(path).to_pylist():
+            data = item["image"]["bytes"]
+            with Image.open(io.BytesIO(data)) as image:
+                image.convert("RGB").load()
+                suffix = (image.format or "png").lower().replace("jpeg", "jpg")
+            target = image_dir / f"dashb_{item['question_id']:05d}.{suffix}"
+            if not target.exists():
+                target.write_bytes(data)
+            rows.append({"sample_id": f"dashb-{item['question_id']}", "image_id": str(item["img_id"]),
+                         "image": target.relative_to(relative_to).as_posix(),
+                         "image_sha256": hashlib.sha256(data).hexdigest(), "object": item["object"],
+                         "label": item["answer"], "split": "dashb", "question": item["question"]})
+    rows.sort(key=lambda r: int(r["sample_id"].split("-")[1]))
+    return rows
