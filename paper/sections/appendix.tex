@@ -1,0 +1,81 @@
+\section{Implementation checks}
+\label{app:checks}
+
+\paragraph{Token geometry.} For every model the coverage computation is tested against the real processor
+(\texttt{tests/test\_omission.py}). We draw a box into an image, run the HF processor, and decode which visual
+cells the box occupies. Each check reproduces the processor's output:
+\begin{itemize}
+  \item for LLaVA, the occupied cells (IoU $>0.85$) and the edge objects lost to the centre crop;
+  \item for Qwen2.5-VL, the exact $t\times h\times w$ grid;
+  \item for InternVL3, the exact tile grid (7 tiles plus a thumbnail for a $640{\times}480$ image).
+\end{itemize}
+
+\paragraph{Stages.} Qwen2.5-VL's merger permutes tokens into window order. The captured projector output, after
+undoing the permutation, equals \texttt{get\_image\_features} exactly (max.\ difference 0). Stages I$_\ell$ are
+captured once per image; with the image before the question, causal attention makes them independent of the
+question.
+
+\paragraph{Prefix cache.} Every run re-scores its first eight questions per split with full, uncached forwards
+(Table~\ref{tab:checks-cached}). For each model's earlier configuration, all cached margins are compared with our
+previous uncached feature stores (Table~\ref{tab:checks-readback}).
+
+\begin{table}[h]
+\centering\small
+\caption{Cached vs.\ full uncached forwards, per configuration (maximum over the checked questions).}
+\label{tab:checks-cached}
+\input{tables/checks_cached}
+\end{table}
+
+\begin{table}[h]
+\centering\small
+\caption{Cached margins of each model's earlier configuration against the earlier uncached feature stores.}
+\label{tab:checks-readback}
+\resizebox{\linewidth}{!}{\input{tables/checks_readback}}
+\end{table}
+
+\section{int8 numerics and the quantisation control}
+\label{app:int8}
+LLM.int8 splits each matrix multiplication into an fp16 part for outlier feature columns and an int8 part for the
+rest. The outlier columns are chosen from the activations of the whole call, so a prefix-cached forward (two calls)
+and an uncached forward (one call) differ slightly. On 150 development questions the mean $|\Delta|$ margin was
+about 0.2, with sign agreement $\ge 99.3\%$. We therefore (i) use the cached path for every configuration of a
+model, so comparisons within a model share one numerical path, and (ii) check int8 against the earlier stores by
+decision agreement, mean difference and AUROC rather than per item (Section~\ref{sec:method}).
+
+To bound the effect of quantisation itself, we run Qwen2.5-VL-3B in int8 with the same settings as the 7B model
+and compare it with its bf16 run (Table~\ref{tab:int8}).
+
+\begin{table}[h]
+\centering\small
+\caption{Quantisation control: Qwen2.5-VL-3B, int8 (as used for the 7--8B models) vs.\ bf16, base configuration.}
+\label{tab:int8}
+\IfFileExists{tables/int8_control.tex}{\input{tables/int8_control}}{\emph{pending}}
+\end{table}
+
+\section{Caption metrics}
+\label{app:chair}
+We port the reference CHAIR implementation (\texttt{LisaAnne/Hallucination}, commit \texttt{6e4d33c4}) with its
+synonym list unchanged, replacing only the NLTK lemmatiser by a rule-based singulariser. Its rules are tested on
+COCO plurals such as \emph{knives}, \emph{stoves} and \emph{tvs}. Ground truth follows the original protocol:
+segmentation categories plus objects named in the five reference captions. Object recall is the share of
+(image, segmentation category) pairs that the caption mentions. The omission law regresses ``category never named''
+on $\log_2(1+k)$, with $k$ the category's token coverage in the configuration. Captions are greedy, 256 new tokens,
+prompt ``Please describe this image in detail.'', on the 500 POPE images.
+
+\section{Pre-registration and amendments}
+\label{app:amendments}
+The design, including R1--R5, their thresholds and the probe grids, was written before any test-set evaluation.
+Amendments made on development evidence only:
+\begin{enumerate}[leftmargin=1.4em,itemsep=2pt]
+  \item \textbf{MIL temperature grid.} The first development check (LLaVA, stage E) chose $\tau=0.25$, the edge of
+    the grid. We extended the grid to $\tau\in\{\text{mean}, 4, 1, 0.25, 0.1, 0.05\}$, $\lambda\in\{10^{-4},10^{-3},10^{-2}\}$,
+    with warm starts along the $\lambda$ path, so that an under-powered probe cannot bias R1 toward ``no loss''.
+  \item \textbf{Full supervision} (all 80 labels) is fitted for E and P only, as an upper estimate.
+  \item \textbf{InternVL configurations.} The HF processor tiles by default, so \texttt{base} is tiled and one
+    tile is the intervention.
+  \item \textbf{int8 cross-check} by decision agreement, mean difference and AUROC (Appendix~\ref{app:int8}).
+  \item \textbf{Evaluation subsets.} \emph{Adversarial} keeps every RePOPE-kept question of that split. Positives
+    repeat across POPE splits, so deduplicating within it would remove them all; \emph{all} is deduplicated.
+\end{enumerate}
+After the evaluation, and without changing any rule, we added one descriptive analysis: the position of the items
+whose decision the rich configuration flips relative to EBR's escalation band (Section~\ref{sec:results}).

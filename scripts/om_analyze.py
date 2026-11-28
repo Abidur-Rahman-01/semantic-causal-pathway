@@ -172,7 +172,8 @@ def main():
         for lo, hi in ((0, 1), (1, 2), (2, 4), (4, 8), (8, 16), (16, 32), (32, 64), (64, 128), (128, 256), (256, 10 ** 9)):
             b = sel & (tokens >= lo) & (tokens < hi)
             if b.sum() >= 10:
-                bins.append({"lo": lo, "hi": hi, "n": int(b.sum()), "miss_rate": 100 * float(miss[b].mean())})
+                bins.append({"lo": lo, "hi": hi, "n": int(b.sum()), "miss_rate": 100 * float(miss[b].mean()),
+                             "median_tokens": float(np.median(tokens[b]))})
         r2["per_config"][c] = {"tokens_law": fit, "area_law": area_fit, "bins": bins,
                                "median_tokens": float(np.median(tokens[sel])), "n": int(sel.sum()),
                                "out_of_view_share": 100 * float((visible[sel] < 0.1).mean())}
@@ -288,6 +289,18 @@ def main():
                  "delta_vs_cheap": paired_auroc_delta(ebr, m0, labels, grp, N_BOOT),
                  "delta_always_rich_vs_cheap": paired_auroc_delta(always, m0, labels, grp, N_BOOT),
                  "delta_vs_random_escalation": scale(stat_ci(vs_random, grp))}
+        # Diagnostic (descriptive, not part of the rule): where do the items the rich configuration flips lie
+        # relative to the escalation band? Decisions at margin > 0, as in R3.
+        rich_dec = decision_margin(model, rich, M[rich][split])[idx] > 0
+        cheap_dec = m0 > 0
+        in_band = np.abs(m0 - params["tau"]) <= params["band"]
+        flips = {"repaired_misses": labels & ~cheap_dec & rich_dec, "new_false_positives": ~labels & ~cheap_dec & rich_dec,
+                 "lost_hits": labels & cheap_dec & ~rich_dec, "fixed_false_positives": ~labels & cheap_dec & ~rich_dec}
+        entry["flip_diagnostic"] = {
+            "share_of_all_items_in_band": 100 * float(in_band.mean()),
+            **{k: {"n": int(f.sum()), "share_in_band": 100 * float(in_band[f].mean()) if f.any() else None,
+                   "median_distance_to_threshold": float(np.median(np.abs(m0[f] - params["tau"]))) if f.any() else None}
+               for k, f in flips.items()}}
         gain_rich = entry["auroc_always_rich"] - entry["auroc_cheap"]
         entry["share_of_rich_gain_kept"] = (100 * (entry["auroc_ebr"] - entry["auroc_cheap"]) / gain_rich
                                             if abs(gain_rich) > 1e-9 else None)

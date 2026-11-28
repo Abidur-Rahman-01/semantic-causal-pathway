@@ -80,6 +80,7 @@ def main():
     parser.add_argument("--verify", type=int, default=8, help="full uncached forwards checked per split")
     parser.add_argument("--limit", type=int, help="smoke test: first N rows per split (needs --output-root)")
     parser.add_argument("--output-root", default="outputs/omission")
+    parser.add_argument("--margins-only", action="store_true", help="score only, capture no stages (int8 control)")
     args = parser.parse_args()
     if args.limit is not None and args.output_root == "outputs/omission":
         parser.error("--limit runs must use a separate --output-root")
@@ -100,10 +101,11 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     backend = load_backend(args.model, ROOT)
     earlier = args.config == EARLIER[args.model]
-    layers = capture_layers(len(backend.layers)) if earlier else []
+    layers = capture_layers(len(backend.layers)) if earlier and not args.margins_only else []
     capturer = Capturer(backend, args.model, layers)
     n_pass = len(passes(args.model, args.config, Image.new("RGB", (64, 48))))
-    log = {"model": args.model, "config": args.config, "layers": layers, "n_pass": n_pass, "splits": {}}
+    log = {"model": args.model, "config": args.config, "layers": layers, "n_pass": n_pass,
+           "margins_only": args.margins_only, "splits": {}}
     log_path = out / "run.json"
     if log_path.exists():
         log["splits"] = json.loads(log_path.read_text(encoding="utf-8")).get("splits", {})
@@ -112,7 +114,7 @@ def main():
         rows = read_jsonl(ROOT / SPLIT_FILES[split])
         if args.limit is not None:
             rows = rows[:args.limit]
-        stages = (["E", "P"] + [f"I{l}" for l in layers]) if CAPTURE[split] else []
+        stages = (["E", "P"] + [f"I{l}" for l in layers]) if CAPTURE[split] and not args.margins_only else []
         store = RaggedStore(out / split, rows, model=args.model, config=args.config, stages=stages, n_pass=n_pass,
                             chunk=args.chunk)
         pending = store.pending()

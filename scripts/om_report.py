@@ -57,12 +57,10 @@ def int8_control():
     rows = {s: read_jsonl(ROOT / "data/fcct" / f) for s, f in (("test", "pope.jsonl"), ("dashb", "dashb.jsonl"))}
     for key in ("qwen", "qwen3b_int8"):
         run = load(OUT / key / "base" / "run.json")
-        stages = {"test": ["E", "P"] + [f"I{l}" for l in run["layers"]], "dashb": []}
-        try:
-            stores[key] = {s: RaggedStore(OUT / key / "base" / s, rows[s], model=key, config="base", stages=stages[s],
-                                          n_pass=1, readonly=True).load_margins()[:, 0] for s in rows}
-        except ValueError:
-            return None
+        captured = [] if run.get("margins_only") else ["E", "P"] + [f"I{l}" for l in run["layers"]]
+        stages = {"test": captured, "dashb": []}
+        stores[key] = {s: RaggedStore(OUT / key / "base" / s, rows[s], model=key, config="base", stages=stages[s],
+                                      n_pass=1, readonly=True).load_margins()[:, 0] for s in rows}
     repope = load(ROOT / "data/fcct/repope_labels.json")
     test = rows["test"]
     keys = [(r["image_id"], question_object(r), r["label"]) for r in test]
@@ -110,18 +108,18 @@ def figure_law(A: dict, path: Path):
         configs = [c for c in A[model]["configs"] if c in laws]
         for k, c in enumerate(configs[:3]):
             bins = laws[c]["bins"]
-            centres = [max(0.5, (b["lo"] * b["hi"]) ** 0.5 if b["lo"] > 0 else 0.5) for b in bins]
+            centres = [1 + b.get("median_tokens", b["lo"]) for b in bins]  # the law is fitted on log2(1 + k)
             rates = [b["miss_rate"] for b in bins]
             ax.plot(centres, rates, "o", color=SERIES[k], markersize=5, markeredgecolor=SURFACE, markeredgewidth=1,
                     zorder=3)
             fit = laws[c]["tokens_law"]
-            x = np.logspace(np.log10(0.5), np.log10(2000), 200)
+            x = np.logspace(0, np.log10(2001), 200)  # 1 + k
             p = 100 * logistic_predict(np.array([fit["intercept"], fit["slope"]]),
-                                       np.stack([np.ones_like(x), np.log2(1 + x)], 1))
+                                       np.stack([np.ones_like(x), np.log2(x)], 1))
             ax.plot(x, p, color=SERIES[k], linewidth=2, label=f"{CONFIG_NAMES[c]}")
         ax.set_xscale("log")
         ax.set_title(NAMES[model], fontsize=9, color=TEXT)
-        ax.set_xlabel("visual tokens covering the object", fontsize=8, color=TEXT2)
+        ax.set_xlabel("1 + visual tokens covering the object", fontsize=8, color=TEXT2)
         ax.legend(frameon=False, fontsize=8, labelcolor=TEXT)
     axes[0].set_ylabel("miss rate of present objects (%)", fontsize=8, color=TEXT2)
     fig.tight_layout()
@@ -175,6 +173,9 @@ def figure_ebr(A: dict, path: Path):
                 ax.plot([x], [yv], "o", color=color, markersize=8, markeredgecolor=SURFACE, markeredgewidth=1.5, zorder=3)
                 ax.annotate(name, (x, yv), textcoords="offset points", xytext=(6, 4), fontsize=7, color=TEXT)
             ax.set_xscale("log")
+            ticks = sorted({1.0, round(e["relative_cost"], 2), round(e["rich_relative_cost"], 1)})
+            ax.set_xticks(ticks, [f"{t:g}×" for t in ticks])
+            ax.xaxis.set_minor_locator(matplotlib.ticker.NullLocator())
             ax.set_title(f"{NAMES[model]} — {'RePOPE' if bench == 'repope' else 'DASH-B'}", fontsize=8, color=TEXT)
             if i == 1:
                 ax.set_xlabel("visual tokens per question (× cheap)", fontsize=8, color=TEXT2)
@@ -304,6 +305,18 @@ def main():
                      f"{e['escalation_rate']:.1f}% | {e['relative_cost']:.2f} | {e['auroc_cheap']:.2f} | {e['auroc_ebr']:.2f} | "
                      f"{e['auroc_always_rich']:.2f} ({e['rich_relative_cost']:.1f}×) | {ci(e['delta_vs_cheap'])} | "
                      f"{ci(e['delta_vs_random_escalation'])} | {kept} | {'**' + r5['verdict'] + '**' if bench == 'repope' else ''} |")
+    L += ["", "**Flip diagnostic (post hoc, descriptive).** Items whose decision (margin > 0) the rich configuration "
+          "flips, and the share of them inside EBR's escalation band:", "",
+          "| Model | Bench | Items in band | Repaired misses (in band) | New false yes (in band) | Lost hits (in band) | Fixed false yes (in band) |",
+          "|---|---|---:|---:|---:|---:|---:|"]
+    for m, a in A.items():
+        for bench in ("repope", "dashb"):
+            f = a["R5"][bench].get("flip_diagnostic")
+            if not f:
+                continue
+            cell = lambda k: f"{f[k]['n']} ({'—' if f[k]['share_in_band'] is None else format(f[k]['share_in_band'], '.0f') + '%'})"
+            L.append(f"| {NAMES[m]} | {'RePOPE' if bench == 'repope' else 'DASH-B'} | {f['share_of_all_items_in_band']:.1f}% | "
+                     f"{cell('repaired_misses')} | {cell('new_false_positives')} | {cell('lost_hits')} | {cell('fixed_false_positives')} |")
     claimed = sum(a["R5"]["verdict"] == "WORKS" for a in A.values())
     L += ["", f"EBR WORKS for {claimed} of {len(A)} models; the pre-registered method claim needs ≥ 3 of 4: "
           f"**{'CLAIMED' if claimed >= 3 else 'NOT CLAIMED'}**."]

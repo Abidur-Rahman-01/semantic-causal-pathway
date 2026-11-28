@@ -146,3 +146,13 @@ repeated across POPE splits are scored once) with RePOPE labels; POPE labels are
 - **2026-11-28, evaluation subsets.** "Adversarial" is every RePOPE-kept question of the adversarial split (POPE
   repeats positives across splits, so a deduplicated adversarial subset would contain no positives); "all" is the
   deduplicated set.
+
+## Additions after a test-set evaluation (descriptive only; no rule changed)
+
+- **2026-11-29, pipeline check on test data.** `om_analyze.py` was run once on LLaVA with the quick probes
+  (`probes_quick/`, 2 × 1 grid, 50 bootstraps) to check the pipeline end to end. Its numbers are not reported. The
+  rules R1–R5, the grids and the thresholds are unchanged by it.
+- **2026-11-29, R5 flip diagnostic (post hoc).** After that check showed EBR failing for LLaVA, `R5.<bench>.flip_diagnostic`
+  was added. For the items whose decision the rich configuration flips (repaired misses, new false positives, lost
+  hits, fixed false positives), it reports the share inside the escalation band and the median distance to the
+  threshold. It explains the R5 verdict and is reported as post hoc; it does not enter any verdict.

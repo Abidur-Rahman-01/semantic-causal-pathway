@@ -1,0 +1,32 @@
+\section{Related work}
+\label{sec:related}
+
+\paragraph{Object hallucination and its benchmarks.} POPE~\citep{li2023pope} turned object hallucination into
+yes/no presence questions, and CHAIR~\citep{rohrbach2018chair} measures it in captions. RePOPE~\citep{neuhaus2025repope}
+showed that POPE's labels are noisiest exactly where omissions are counted: its ``yes'' answers have 9.3\% errors
+and 13.8\% ambiguous cases. DASH~\citep{augustin2025dash} mines systematic false positives on real images and
+releases the human-verified DASH-B. Most mitigation work targets fabrication. \citet{twocauses2025} separate
+omission from fabrication but measure omission only through POPE accuracy. We measure omission directly, as
+recall of RePOPE-confirmed present objects. We trace where it arises inside the model, and we keep track of the
+false positives that fixing it costs.
+
+\paragraph{Small objects and resolution.} \citet{zhang2025vicrop} show that MLLM accuracy falls with the size of
+the queried object. They show that cropping fixes this causally, and that attention often points to the right
+place even when the answer is wrong. \citet{shi2026smallobjects}, the work closest to ours, relate the misses of
+mostly closed API models on drawings to an object's visual-token scale computed from interface rules. They fit
+recall against that scale and derive when splitting an image cannot hurt recall. They treat models as black boxes
+and do not measure false positives. We work with open models, where we can (i) count the exact tokens an object
+receives through each processor's resize, crop and tiling geometry, (ii) read the evidence at every stage between
+pixels and answer, and (iii) measure the hallucination cost of extra resolution on the same items. One instance of
+token geometry is the HF port of LLaVA-1.5, which centre-crops where the original pads. This difference is known
+to practitioners~\citep{llavahf2024crop}, but its effect on hallucination benchmarks has not been measured.
+Adaptive-resolution methods such as AwaRes~\citep{awares2026} decide per query whether to pay for high-resolution
+crops. EBR asks the narrower question of whether the model's own yes/no uncertainty identifies the questions that
+extra resolution would fix.
+
+\paragraph{Where visual information goes.} \citet{neo2025interpreting} show that LLaVA's object information sits
+in the object's own visual tokens and that removing them destroys identification. \citet{fu2025hidden} find that
+on vision-centric tasks VLMs score well below their own vision encoders evaluated directly. They attribute the gap to how
+the language model uses the visual features. We run the corresponding test for object presence, with a probe
+built for sets of tokens. We test at every stage, under the same supervision as the output, and against the
+output's own ranking (AUROC), not its accuracy at one threshold.

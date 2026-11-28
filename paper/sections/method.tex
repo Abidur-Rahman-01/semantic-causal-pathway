@@ -1,0 +1,109 @@
+\section{Setup}
+\label{sec:setup}
+
+\paragraph{Models and image configurations.}
+We study four open VLMs that turn an image into visual tokens in three different ways:
+LLaVA-1.5-7B~\citep{liu2024llava15} (fixed $336{\times}336$ input, 576 tokens), Qwen2.5-VL-3B and
+Qwen2.5-VL-7B~\citep{bai2025qwen25vl} (native resolution, one LLM token per $28{\times}28$ pixels), and
+InternVL3-8B~\citep{zhu2025internvl3} (dynamic $448{\times}448$ tiles plus a thumbnail, 256 tokens per tile).
+The two 7--8B models run in LLM.int8~\citep{dettmers2022llmint8} with the vision tower, projector and unembedding
+kept in bf16. A \emph{configuration} fixes how an image becomes tokens (Table~\ref{tab:configs}). Each model's
+\texttt{base} configuration is the Hugging Face default that all our earlier measurements used. Two facts about
+these defaults matter. The HF LLaVA-1.5 processor resizes the short side to 336 and \emph{centre-crops}, so a
+$4{:}3$ image loses a quarter of its width; the original LLaVA-1.5 pads to a square instead (our \texttt{pad}).
+The HF InternVL3 processor enables tiling by default, so its \texttt{base} already spends $7{\times}256$ tokens on a
+COCO image; one tile (\texttt{low}) is its intervention.
+
+\begin{table}[t]
+\centering\small
+\caption{Image configurations. Tokens per image: median LLM visual tokens over all 5{,}182 study images (summed
+over passes). Tokens per object: median token coverage of COCO-annotated present objects. Out of view: share of
+those objects with less than 10\% of their area inside the model input.}
+\label{tab:configs}
+\resizebox{\linewidth}{!}{\input{tables/configs}}
+\end{table}
+
+\paragraph{Data and labels.}
+Presence questions follow POPE~\citep{li2023pope}. We fit probes on 9{,}000 POPE-style questions about 1{,}500
+COCO val2014 images disjoint from POPE, select every hyperparameter on a 2{,}252-question development set (500
+further images), and evaluate once on POPE (500 images). POPE's labels contain errors concentrated in its
+``yes'' answers~\citep{neuhaus2025repope}; we score with RePOPE labels and drop the questions RePOPE marks
+ambiguous. POPE repeats every positive in its three splits, so \emph{all} counts each question once and
+\emph{adversarial} is the adversarial split. DASH-B~\citep{augustin2025dash} (2{,}682 human-verified questions,
+balanced per object, 70 mostly non-COCO objects) is a second, out-of-distribution benchmark that receives the
+COCO-fitted parameters unchanged.
+
+\section{Method}
+\label{sec:method}
+
+\subsection{Five stages between pixels and answer}
+For an image--question pair we read object-presence evidence at five stages:
+\textbf{V} the geometry of the object in the model's input;
+\textbf{E} the vision-encoder output tokens (the projector's input);
+\textbf{P} the projector output, i.e.\ the LLM's visual input embeddings;
+\textbf{I}$_\ell$ the LLM residual stream at the image-token positions at depths $L/4$, $L/2$, $3L/4$; and
+\textbf{Q} the LLM residual at the last prompt token, which feeds the answer
+\textbf{O}~$=\log\sum_{t\in\mathcal{Y}} e^{z_t}-\log\sum_{t\in\mathcal{N}} e^{z_t}$ over the yes/no surface forms.
+
+\paragraph{Token coverage.}
+For a COCO object we rasterise the union of its boxes, push the mask through the configuration's exact view
+construction and the processor's resize/crop/tiling geometry, and count the LLM visual tokens whose cell overlaps
+it (summed over the views of one forward pass). We verify the geometry against each real processor by rendering
+boxes and decoding the processed pixels (intersection-over-union of occupied cells $>0.85$, exact tile and token
+counts). Coverage also yields the \emph{visible fraction} of the object, which is below one only under LLaVA's
+centre crop.
+
+\paragraph{Prefix-cached capture.}
+In all three chat templates the image precedes the question, so with causal attention E, P and I$_\ell$ do not
+depend on the question. We run each image view once up to its last image token with a key--value cache, capture
+the stages with forward hooks, and score every question by running only its remaining tokens over the cache,
+cropped back afterwards. Qwen2.5-VL receives M-RoPE positions computed on the full sequence. On every run the
+first questions are re-scored with full uncached forwards; for the earlier configurations we additionally
+require the cached margins to reproduce our previous uncached feature stores (fp16/bf16: $\ge 99.9\%$ of items
+within one rounding unit; int8: decision agreement $\ge 99\%$, mean $|\Delta|\le 0.3$, $|\Delta\mathrm{AUROC}|\le 0.2$,
+because LLM.int8 chooses its outlier columns from the whole activation matrix). Appendix~\ref{app:checks} reports
+the checks. Caching runs the image once per view instead of once per question (POPE: 500 images, 9{,}000
+questions), which is what makes capturing every stage for every configuration affordable.
+
+\subsection{Probing a set of tokens}
+Stages E, P and I$_\ell$ are sets of tokens, and a small object may occupy only a few of them. We use a
+multi-instance linear probe with one weight vector per COCO category,
+\begin{equation}
+  s(x,c) \;=\; \tau \log \frac{1}{n}\sum_{p=1}^{n} \exp\!\big(w_c^\top \tilde z_p / \tau\big) + b_c ,
+\end{equation}
+over the standardised tokens $\tilde z_p$, which interpolates between mean pooling ($\tau\to\infty$) and max
+pooling ($\tau\to 0$). It is fitted by full-batch L-BFGS on the binary cross-entropy plus $\lambda\|W\|^2$, with
+$(\tau,\lambda)$ chosen on development AUROC. The primary \emph{matched} regime trains on exactly the (image,
+category) pairs of the probe-training questions, the supervision of the last-token probe Q. A secondary
+\emph{full} regime uses all 80 COCO labels of the training images, for E and P. Features keep their full
+dimensionality and stream from pinned memory, so the probe is not weakened to save compute. A probe lower-bounds
+the decodable evidence: a stage that beats the output certifies a loss downstream of it, while a stage that does not
+is reported as \emph{no detectable} loss, never as proof of absence.
+
+\subsection{Pre-registered analyses}
+All rules were fixed before any test evaluation; amendments made on development evidence are listed in
+Appendix~\ref{app:amendments}. CIs are 95\% image-clustered paired bootstraps (2{,}000 resamples).
+\begin{description}[leftmargin=1.2em,itemsep=2pt]
+\item[R1 Localisation.] A stage \emph{retains evidence the output loses} if its AUROC exceeds the output's by
+  $\ge 1.0$ point with CI $>0$ (all or adversarial), or if at the output's false-positive rate it recalls
+  $\ge 5$ points more of the smallest fifth of present objects.
+\item[R2 Coverage law.] Among RePOPE-confirmed positives, $\Pr(\text{miss}) = \sigma(a + b\log_2(1+k))$ with $k$
+  the token coverage; the law holds if $b$'s CI is below zero. We compare with relative area, test universality
+  across models with a likelihood-ratio test, and predict each intervention's miss rate from its coverage alone.
+\item[R3 Resolution is causal.] Within a model, a configuration \emph{repairs omissions} if it raises the recall of
+  the two smallest area fifths by $\ge 5$ points with CI $>0$; its cost is the change in false-positive rate.
+\item[R4 Taxonomy.] Each true miss is \emph{out of view}, \emph{not encoded} (stage E below its threshold at the
+  output's false-positive rate) or \emph{lost downstream}.
+\item[R5 Method.] Defined next.
+\end{description}
+
+\subsection{Evidence-Budgeted Resolution}
+Every model has a cheap and a rich configuration (LLaVA \texttt{base}$\to$\texttt{tiles}; Qwen
+\texttt{base}$\to\times 2$; InternVL one tile$\to$tiled). EBR answers from the cheap pass and escalates only the
+questions whose cheap margin lies within a band $\delta$ of the development threshold; an escalated question is
+scored by a logistic stack of the cheap and rich margins, the others by a Platt-calibrated cheap margin, so both
+live on one log-odds scale. $\delta$ maximises development AUROC subject to a mean cost of at most $1.5\times$ the
+cheap configuration's visual tokens. EBR \emph{works} for a model if it raises AUROC by $\ge 0.5$ on RePOPE and
+$\ge 1.0$ on DASH-B (CI $>0$) and beats escalating the same share of questions at random on at least one
+benchmark; we claim the method if it works for at least three of the four models. EBR needs no training of the VLM,
+no boxes and no attention maps, and its cost is set by the budget, not by the image.

@@ -1,0 +1,27 @@
+\section{Limitations}
+\label{sec:limitations}
+
+\paragraph{Probes bound evidence from below.} A stage that does not beat the output may still hold the evidence in
+a form our multi-instance linear probe cannot read. We fit the probe at full dimensionality and select it on a
+development set over a temperature grid that we widened when the optimum fell at its edge. Its L2 grid is checked
+by a sensitivity analysis. Even so, ``no detectable downstream loss'' is a statement about this probe family, not
+a proof of absence.
+
+\paragraph{Coverage needs boxes.} Token coverage uses COCO boxes. The coverage law and the taxonomy are therefore
+measured on POPE. DASH-B, which has no boxes, enters only the threshold-free comparisons (R3, R5). Boxes
+over-cover thin and occluded objects, which biases coverage upward for exactly the objects that are hardest to
+see.
+
+\paragraph{One prompt, greedy answers, open models at 3--8B.} Every margin comes from one yes/no template, and the
+captions are greedy. The 7--8B models run in LLM.int8; Appendix~\ref{app:int8} bounds what this does to the 3B
+model, not to the 7--8B models themselves. Closed models, larger open models and other tokenisers (e.g.\
+perceiver resamplers, which do not tie tokens to image regions) are outside our scope. The coverage law as stated
+needs a spatial token grid.
+
+\paragraph{Labels.} Probes are trained and selected with COCO labels, whose ``present'' annotations miss objects
+that RePOPE adds. Test scoring uses RePOPE and drops the questions it marks ambiguous. Training-label noise lowers
+every probe, the output-matched probe Q included, but it need not lower them equally.
+
+\paragraph{The method's design is narrow.} EBR escalates on the cheap margin only, with one budget ($1.5\times$)
+and one rich configuration per model. Our negative result concerns this uncertainty-gated design. It does not
+cover escalation policies that use other signals, such as a box detector or the model's attention.

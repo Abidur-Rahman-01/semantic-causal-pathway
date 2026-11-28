@@ -35,8 +35,19 @@ def main():
     parser.add_argument("--stages", nargs="*", help="default: every stage captured in this configuration")
     parser.add_argument("--root", default="outputs/omission")
     parser.add_argument("--quick", action="store_true", help="pipeline check: 2 x 1 grid, writes probes_quick/")
+    parser.add_argument("--l2s", nargs="+", type=float, help="override the L2 grid (sensitivity runs; needs --out-name)")
+    parser.add_argument("--supervisions", nargs="+", choices=["matched", "full"], help="subset of the supervisions")
+    parser.add_argument("--out-name", help="output directory name under the configuration (default probes)")
+    parser.add_argument("--resident-gib", type=float, default=RESIDENT / 1024 ** 3,
+                        help="keep train tokens on the GPU up to this size (0: stream from pinned memory)")
+    parser.add_argument("--chunk-tokens", type=int, default=400_000,
+                        help="tokens per GPU chunk; lower it to share the GPU (changes only summation order)")
     args = parser.parse_args()
     taus, l2s = ((None, 0.25), (1e-3,)) if args.quick else (TAUS, L2S)
+    if args.l2s:
+        if not args.out_name or args.out_name == "probes":
+            parser.error("--l2s writes a sensitivity analysis: give --out-name other than probes")
+        l2s = tuple(sorted(args.l2s, reverse=True))  # descending: warm starts follow the L2 path
 
     import torch
     from fcct.experiment import deterministic
@@ -83,17 +94,19 @@ def main():
     full_y = np.array([c in present[p["image_id"]] for p in plan for c in range(len(names))])
     train_pairs = {"matched": train_q, "full": (full_image, full_cat, full_y)}
     dev_pairs, test_pairs = pairs("dev"), pairs("test")
-    out = base / ("probes_quick" if args.quick else "probes")
+    out = base / (args.out_name or ("probes_quick" if args.quick else "probes"))
     out.mkdir(exist_ok=True)
     for stage in stages:
-        todo = [s for s in supervisions_for(stage) if not (out / f"{stage}_{s}.json").exists()]
+        todo = [s for s in supervisions_for(stage) if (not args.supervisions or s in args.supervisions)
+                and not (out / f"{stage}_{s}.json").exists()]
         if not todo:
             print(f"[{args.model}/{args.config}] {stage}: done", flush=True)
             continue
         t0 = time.time()
-        train = TokenSet(*stores["probe_train"].load_stage(stage), resident_bytes=RESIDENT)
-        dev = TokenSet(*stores["dev"].load_stage(stage))
-        test = TokenSet(*stores["test"].load_stage(stage))
+        train = TokenSet(*stores["probe_train"].load_stage(stage), chunk_tokens=args.chunk_tokens,
+                         resident_bytes=int(args.resident_gib * 1024 ** 3))
+        dev = TokenSet(*stores["dev"].load_stage(stage), chunk_tokens=args.chunk_tokens)
+        test = TokenSet(*stores["test"].load_stage(stage), chunk_tokens=args.chunk_tokens)
         print(f"[{args.model}/{args.config}] {stage}: train tokens {tuple(train.tokens.shape)} "
               f"({'gpu' if train.tokens.is_cuda else 'pinned cpu'}), load {time.time() - t0:.0f}s", flush=True)
         for supervision in todo:

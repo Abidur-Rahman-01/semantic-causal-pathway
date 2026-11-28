@@ -1,0 +1,38 @@
+\documentclass{article}
+% Conference style: drop the venue's .sty next to this file (e.g. neurips_2027.sty) and it is used;
+% otherwise the paper builds with plain article settings.
+\IfFileExists{neurips_2027.sty}{\usepackage{neurips_2027}}{\usepackage[margin=1in]{geometry}}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{enumitem}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage{xcolor}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+\usepackage{url}
+
+\graphicspath{{figures/}}
+\IfFileExists{tables/r2_universality.tex}{\input{tables/r2_universality}}{}
+
+\title{Where Omission Is Born: Token Coverage, Not the Language Model,\\Decides Which Objects a VLM Misses}
+\author{Anonymous authors}
+
+\begin{document}
+\maketitle
+
+\input{sections/abstract}
+\input{sections/intro}
+\input{sections/related}
+\input{sections/method}
+\input{sections/results}
+\input{sections/discussion}
+
+\bibliographystyle{plainnat}
+\bibliography{refs}
+
+\appendix
+\input{sections/appendix}
+
+\end{document}
