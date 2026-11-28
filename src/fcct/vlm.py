@@ -22,6 +22,10 @@ MODELS = {
     "qwen7b": {"repo": "Qwen/Qwen2.5-VL-7B-Instruct", "revision": "cc594898137f460bfe9f0759e9844b3ce807cfb5",
                "precision": "int8", "paper_window": (10, 21), "paper_layers": 28, "prior": "no", "backend": "generic",
                "skip_int8": ["lm_head", "visual"]},
+    # Quantisation control: Qwen2.5-VL-3B with the 7B's int8 recipe and the bf16 backend's answer tokens.
+    "qwen3b_int8": {"repo": "Qwen/Qwen2.5-VL-3B-Instruct", "revision": "66285546d2b821cf421d4f5eb2576359d3770cd3",
+                    "precision": "int8", "paper_window": (10, 21), "paper_layers": 28, "prior": "no",
+                    "backend": "generic", "skip_int8": ["lm_head", "visual"], "answer_forms": "qwen"},
     "internvl": {"repo": "OpenGVLab/InternVL3-8B-hf", "revision": "259a3b64a14623c0ec91a045cb43f7c5af5fa6af",
                  "precision": "int8", "paper_window": (6, 26), "paper_layers": 28, "prior": "no", "backend": "generic",
                  "skip_int8": ["lm_head", "vision_tower", "multi_modal_projector"]},
@@ -56,6 +60,10 @@ class GenericVLM:
         if not torch.is_floating_point(self.model.lm_head.weight):
             raise ValueError("lm_head is quantized; the logit lens needs a float unembedding")
         self.yes_ids, self.no_ids = answer_id_lists(self.processor.tokenizer)
+        if cfg.get("answer_forms") == "qwen":  # the exact answer sets of fcct.qwen.QwenVL
+            encode = lambda w: self.processor.tokenizer.encode(w, add_special_tokens=False)
+            self.yes_ids = sorted({encode(w)[0] for w in ("Yes", "yes", " Yes", " yes")})
+            self.no_ids = sorted({encode(w)[0] for w in ("No", "no", " No", " no")})
         self.name = key
 
     def prepare(self, image, text):
