@@ -20,6 +20,12 @@ POPE_COMMIT = "08d957b917e5a378a2f99d35b6293c536a66298b"
 POPE_BLOBS = {"random": "cd2b137f786675decb7442675929885125eeb083",
               "popular": "eecb09ee9c68becd95e6b18d48433ec68cc261b1",
               "adversarial": "4eb7fc57596b955756a94bc63d1f967c2afb692a"}
+# VCD's copies of the POPE COCO files: the source of the paper's Table 2
+# regular/VCD rows (their values equal VCD's published MSCOCO numbers).
+VCD_COMMIT = "d6568ff81b8fd306a49e630df44f2db5c2300191"
+VCD_POPE_BLOBS = {"random": "cd2b137f786675decb7442675929885125eeb083",
+                  "popular": "a8d46c7c607c1c98cdd730145a9033113008b5b8",
+                  "adversarial": "eac54e1e121cf20c7b4befe67eae24936cb5fb00"}
 HTTP_SESSIONS = threading.local()
 
 
@@ -138,6 +144,10 @@ def main():
             filename = f"coco_pope_{split}.json"
             tasks.append((f"https://raw.githubusercontent.com/AoiDragon/POPE/{POPE_COMMIT}/output/coco/{filename}",
                           root / "sources" / filename, blob))
+        for split, blob in VCD_POPE_BLOBS.items():
+            filename = f"coco_pope_{split}.json"
+            tasks.append((f"https://raw.githubusercontent.com/DAMO-NLP-SG/VCD/{VCD_COMMIT}/experiments/data/POPE/coco/{filename}",
+                          root / "sources/vcd" / filename, blob))
     if args.annotations:
         tasks.append(("http://images.cocodataset.org/annotations/annotations_trainval2014.zip",
                       root / "sources/annotations_trainval2014.zip", None))

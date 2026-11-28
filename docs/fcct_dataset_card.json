@@ -8,7 +8,13 @@
   "overlap_images": 0,
   "annotation_sha256": "e1b4d1bc54906827b1a029981b1c77f2088bd4462569b7615db7929070c3ab47",
   "trace_sha256": "76e0f0664f103e9b37f73100292de26cb67fda6440e29ecb79e6f42c5a3bb60f",
-  "pope_sha256": "f2fe5d22be277359756be673a18fe9eab7649cacc3a7def6d319de5bde2154e5",
+  "pope_source": "sources/vcd",
+  "pope_source_sha256": {
+    "random": "ac25245170b975a5bdf9080b23fd431dfe6be458bc038259c1f4f09a6bef7994",
+    "popular": "fa3a986eb3d586ceb527371112ad7170f398835cbe0a3f08a7e888771dbd8bd6",
+    "adversarial": "185d7eb49958c882f15d46c51d5c0456fbd5efbf24c57ff8b7adc6648870c6ac"
+  },
+  "pope_sha256": "2ec046508b69e329ed35c613b868590a1a8cf6dcba4381d92000b57991ca3d89",
   "selection": "seeded shuffle of sorted annotated val2014 images excluding all original POPE images; up to first 6 distinct category IDs",
   "licenses": {
     "annotations": "COCO terms; https://cocodataset.org/#termsofuse",

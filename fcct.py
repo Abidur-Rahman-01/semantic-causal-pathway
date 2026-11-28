@@ -72,8 +72,10 @@ def preflight(config, config_path):
             free = min(free, gpu["physical_free_bytes"])
         except (OSError, ValueError, subprocess.SubprocessError):
             gpu["physical_free_bytes"] = None
-        if config["device"] == "cuda" and free < 17 * 1024**3:
-            issues.append("Less than 17 GiB GPU memory free; LLaVA FP16 tracing may not fit")
+        need = config.get("min_free_gpu_gib", 14.0)
+        if config["device"] == "cuda" and free < need * 1024**3:
+            issues.append(f"Less than {need} GiB GPU memory free; LLaVA FP16 (13.2 GiB weights) may not fit. "
+                          "Close other GPU applications (e.g. Ollama) and retry")
     elif config["device"] == "cuda":
         issues.append("CUDA requested but unavailable")
     return {"ready": not issues, "issues": issues, "checks": checks, "gpu": gpu,
@@ -96,15 +98,28 @@ def main(argv=None):
     profile.add_argument("--allow-partial", action="store_true")
     evaluate = commands.add_parser("evaluate", help="Generate paired regular/IRI original POPE predictions")
     evaluate.add_argument("--limit", type=int)
+    evaluate.add_argument("--protocol", action="append",
+                          help="Decoding protocol from config pope_protocols (repeatable; default: all)")
     evaluate.add_argument("--allow-partial", action="store_true")
     report = commands.add_parser("report", help="Compare measured POPE results to paper Table 2")
     report.add_argument("--tolerance", type=float, default=1.0)
     commands.add_parser("run", help="Run tracing, profile, POPE evaluation and report with prepared assets")
+    ablate = commands.add_parser("ablate", help="IRI RR-weighting sensitivity, paired with the main POPE run")
+    ablate.add_argument("--rr-weighting", required=True, choices=("raw", "max_normalized", "uniform"))
+    ablate.add_argument("--protocol", action="append")
+    ablate.add_argument("--limit", type=int)
     args = parser.parse_args(argv)
     config = json.loads(args.config.read_text(encoding="utf-8"))
     if getattr(args, "limit", None) is not None and args.limit <= 0:
         parser.error("--limit must be positive")
     data, out = ROOT / config["data_root"], ROOT / config["output_root"]
+    protocols = list(config["pope_protocols"])
+    if getattr(args, "protocol", None):
+        unknown = set(args.protocol) - set(protocols)
+        if unknown:
+            parser.error(f"Unknown protocol(s): {sorted(unknown)}")
+        protocols = args.protocol
+    pope_outputs = {name: out / f"pope_{name}.jsonl" for name in config["pope_protocols"]}
     if args.command == "check":
         result = preflight(config, args.config)
         if args.output:
@@ -119,7 +134,7 @@ def main(argv=None):
         from fcct.experiment import deterministic, fit_profile, run_evaluation, run_trace
         from fcct.report import report
         deterministic(config["seed"])
-        if args.command in ("trace", "evaluate", "run"):
+        if args.command in ("trace", "evaluate", "run", "ablate"):
             checks = preflight(config, args.config)
             if not checks["ready"]:
                 print(json.dumps(checks, indent=2))
@@ -131,15 +146,26 @@ def main(argv=None):
         elif args.command == "profile":
             result = fit_profile(out / "trace.jsonl", data / "trace.jsonl", out / "profile.json", args.allow_partial)
         elif args.command == "evaluate":
-            result = run_evaluation(backend, config, ROOT, data / "pope.jsonl", out / "pope.jsonl", out / "profile.json",
-                                    limit=args.limit, allow_partial=args.allow_partial)
+            result = [run_evaluation(backend, config, ROOT, data / "pope.jsonl", pope_outputs[name], out / "profile.json",
+                                     name, limit=args.limit, allow_partial=args.allow_partial) for name in protocols]
+            result = {"evaluations": result}
+        elif args.command == "ablate":
+            from fcct.experiment import run_ablation
+            from fcct.report import ablation_report
+            for name in protocols:
+                print(json.dumps(run_ablation(backend, config, ROOT, data / "pope.jsonl", pope_outputs[name],
+                                              out / "ablations" / f"{args.rr_weighting}_{name}.jsonl",
+                                              out / "profile.json", name, args.rr_weighting, args.limit)), flush=True)
+            result = ablation_report(out / "ablations", ROOT)
         elif args.command == "report":
-            result = report(out / "pope.jsonl", data / "pope.jsonl", out / "profile.json", ROOT, out / "report", args.tolerance)
+            result = report(pope_outputs, data / "pope.jsonl", out / "profile.json", ROOT, out / "report", args.tolerance)
         else:
-            run_trace(backend, config, ROOT, data / "trace.jsonl", out / "trace.jsonl")
-            fit_profile(out / "trace.jsonl", data / "trace.jsonl", out / "profile.json")
-            run_evaluation(backend, config, ROOT, data / "pope.jsonl", out / "pope.jsonl", out / "profile.json")
-            result = report(out / "pope.jsonl", data / "pope.jsonl", out / "profile.json", ROOT, out / "report")
+            print(json.dumps(run_trace(backend, config, ROOT, data / "trace.jsonl", out / "trace.jsonl")), flush=True)
+            print(json.dumps(fit_profile(out / "trace.jsonl", data / "trace.jsonl", out / "profile.json")), flush=True)
+            for name in protocols:
+                print(json.dumps(run_evaluation(backend, config, ROOT, data / "pope.jsonl", pope_outputs[name],
+                                                out / "profile.json", name)), flush=True)
+            result = report(pope_outputs, data / "pope.jsonl", out / "profile.json", ROOT, out / "report")
     print(json.dumps(result, indent=2))
     return 3 if result.get("all_pope_metrics_within_tolerance") is False else 0
 

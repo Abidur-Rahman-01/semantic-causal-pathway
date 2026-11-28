@@ -49,7 +49,10 @@ def prepare(config: dict, repo: Path, download_images=False):
         boxes[row["image_id"]][row["category_id"]].append(row["bbox"])
     pope, pope_images = [], set()
     for split in ("random", "popular", "adversarial"):
-        source = root / "sources" / f"coco_pope_{split}.json"
+        # VCD's copies of the original POPE COCO files are the ones behind the
+        # paper's Table 2 baselines (random/popular byte-identical to POPE;
+        # adversarial keeps upstream's "imange" typos).
+        source = root / config.get("pope_source_dir", "sources") / f"coco_pope_{split}.json"
         items = read_jsonl(source)
         if len(items) != 3000:
             raise ValueError(f"Expected original 3,000-question POPE split: {source}")
@@ -124,6 +127,9 @@ def prepare(config: dict, repo: Path, download_images=False):
             "pope_images": len(pope_images), "pope_questions": len(pope),
             "overlap_images": len(set(selected) & pope_images),
             "annotation_sha256": sha256(annotation), "trace_sha256": sha256(root / "trace.jsonl"),
+            "pope_source": config.get("pope_source_dir", "sources"),
+            "pope_source_sha256": {split: sha256(root / config.get("pope_source_dir", "sources") / f"coco_pope_{split}.json")
+                                   for split in ("random", "popular", "adversarial")},
             "pope_sha256": sha256(root / "pope.jsonl"),
             "selection": "seeded shuffle of sorted annotated val2014 images excluding all original POPE images; up to first 6 distinct category IDs",
             "licenses": {"annotations": "COCO terms; https://cocodataset.org/#termsofuse",

@@ -4,32 +4,39 @@ Independent reconstruction of **Causal Tracing of Object Representations in Larg
 Vision Language Models: Mechanistic Interpretability and Hallucination Mitigation**,
 [arXiv:2511.05923v3](https://arxiv.org/abs/2511.05923v3), AAAI 2026.
 
-The implemented workflow covers LLaVA-1.5-7B causal tracing, Intermediate
-Representation Injection, and paired original COCO POPE evaluation. Numerical
-agreement with the paper has not been established. Other paper models and benchmarks
-remain outside the implemented scope; see [the reproduction guide](docs/fcct_reproduction.md).
+Implemented: LLaVA-1.5-7B FCCT causal tracing (3 components x 7 token groups x 32
+layers), Intermediate Representation Injection (IRI), and paired POPE evaluation
+under the paper's (VCD) decoding protocol. Full results and method details are in
+[the reproduction guide](docs/fcct_reproduction.md) and `outputs/fcct/report/report.md`.
 
-## Run the prepared experiment
+## Results (completed run)
 
-Run PowerShell commands from this repository:
+* **FCCT (Fig. 3):** reproduced qualitatively. Last-token MHSA peaks in the middle
+  layers (L13-16), the MLP shows a visual -> textual -> last-token progression, and
+  hidden states shift from object-visual tokens (L0-10) to the last token (L15-31).
+* **POPE baseline (Table 2, Regular):** within 1 pp on all six numbers.
+  Accuracy 83.47 / 82.03 / 79.90 vs. paper 83.29 / 81.88 / 78.96 (random / popular / adversarial).
+* **IRI gain:** not reproduced at the paper's scale. Paper equations with raw RR
+  weights: +0.1 to +0.3 pp (not significant). Order-1 weights (paper "w/o RRs"):
+  +1.1 to +1.8 pp (p < 0.003). Paper: about +6 pp.
+
+## Run the experiment
 
 ```powershell
 .\.venv\Scripts\python.exe fcct.py check
 .\.venv\Scripts\python.exe -u fcct.py run
+.\.venv\Scripts\python.exe -u fcct.py ablate --rr-weighting uniform --protocol vcd_sampling
 ```
 
-The readiness check requires at least 17 GiB of free physical GPU memory. If Ollama
-is holding GPU memory, close its clients and unload the model you are using before
-starting the experiment.
-
-`run` performs tracing, fits layer recovery rates, generates regular and IRI POPE
-answers, and writes a measured-versus-published report. Run the same command after
-an interruption to resume completed samples. Keep the code, configuration, packages,
-and datasets unchanged while resuming.
+`check` requires at least 14 GiB of free GPU memory; the run peaks at 13.8 GiB in FP16.
+`run` traces, fits layer recovery rates, generates regular and IRI POPE answers under
+both protocols (VCD sampling, greedy), and writes the report. Run the same command
+after an interruption to resume. Code, configuration, package, or dataset changes
+refuse resume. On one RTX 5080: tracing 3.5 h, each POPE protocol about 55 min.
 
 The prepared dataset contains 500 tracing images with 1,371 object questions and
-500 separate POPE images with 9,000 questions. The image sets have zero overlap.
-The pinned model and all required images are already downloaded in this workspace.
+500 separate POPE images with 9,000 questions (VCD's copies of the POPE COCO files).
+The image sets have zero overlap.
 
 ## Project files
 
@@ -52,13 +59,13 @@ outputs/fcct_*.json           Engineering checks and readiness records
 
 ## Installation and assets
 
-For a new Python 3.11 environment, install the appropriate PyTorch CUDA build first,
+For a new Python 3.12 environment, install the appropriate PyTorch CUDA build first,
 then install `requirements.txt`, which includes the pinned FCCT requirements.
-The tested Windows build is PyTorch 2.6.0 with CUDA 12.4:
+The tested Windows build is PyTorch 2.7.0 with CUDA 12.8 (needed for RTX 50-series GPUs):
 
 ```powershell
-py -3.11 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cu124
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install torch==2.7.0 --index-url https://download.pytorch.org/whl/cu128
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe scripts/setup_fcct.py --paper --pope --annotations-fast --model
 .\.venv\Scripts\python.exe fcct.py prepare --download-images
@@ -76,6 +83,7 @@ A separate trained 7B checkpoint check is saved in `outputs/fcct_engineering_smo
 Engineering checks do not establish reproduction of the paper's benchmark results.
 
 Completed scientific runs produce `outputs/fcct/report/report.md`,
-`outputs/fcct/report/comparison.json`, and `outputs/fcct/report/fcct_curves.png`.
+`outputs/fcct/report/comparison.json`, `outputs/fcct/report/fcct_heatmaps.png`, and
+`outputs/fcct/ablations/summary.json`.
 The original author subset, corruption details, and evaluation artifacts are still
 needed to justify an exact reproduction claim.

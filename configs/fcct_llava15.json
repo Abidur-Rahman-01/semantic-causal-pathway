@@ -5,11 +5,14 @@
   "revision": "b234b804b114d9e37bb655e11cbbb5f5e971b7a9",
   "device": "cuda",
   "dtype": "float16",
+  "attn_implementation": "sdpa",
+  "min_free_gpu_gib": 14.0,
   "seed": 17,
   "yes_token": "Yes",
   "expected_yes_token_id": 3869,
-  "noise_sigma": 0.2,
-  "min_probability_gap": 0.000001,
+  "noise_space": "clip_normalized_pixel_values",
+  "noise_sigma": 2.25,
+  "min_probability_gap": 0.1,
   "trace_images": 500,
   "questions_per_image": 6,
   "k_source": 3,
@@ -20,20 +23,37 @@
   "binary_max_new_tokens": 64,
   "caption_max_new_tokens": 512,
   "data_root": "data/fcct",
+  "pope_source_dir": "sources/vcd",
   "output_root": "outputs/fcct",
+  "pope_protocols": {
+    "vcd_sampling": {
+      "description": "Protocol behind the paper's Table 2 baselines (VCD eval script): llava_v1 prompt + ' Please answer this question with one word.', multinomial sampling, temperature 1, top_p 1, no top-k",
+      "prompt_suffix": " Please answer this question with one word.",
+      "do_sample": true,
+      "temperature": 1.0,
+      "top_p": 1.0,
+      "seed": 55
+    },
+    "greedy": {
+      "description": "Deterministic cross-check: same prompt, greedy decoding",
+      "prompt_suffix": " Please answer this question with one word.",
+      "do_sample": false
+    }
+  },
   "known_reconstruction_choices": [
-    "HF converted checkpoint and Transformers backend; author backend unavailable",
-    "COCO val2014, seed 17, 500 images disjoint from all official COCO POPE images",
-    "Original COCO-only POPE; paper Table 2 dataset/run aggregation is not specified",
+    "HF converted checkpoint and Transformers (SDPA) backend; author backend unavailable",
+    "COCO val2014, seed 17, 500 tracing images disjoint from all POPE COCO images",
+    "POPE: VCD's copies of the original COCO random/popular/adversarial files (Table 2 regular/VCD rows equal VCD's published MSCOCO numbers)",
+    "POPE decoding: VCD protocol (sampling T=1, top_p=1) is primary; greedy reported as deterministic cross-check",
     "Up to 6 distinct present-category queries per image; trace query count is not reported in paper",
-    "Gaussian RGB noise sigma 0.2 in [0,1] units, clipped and rounded to uint8",
+    "Gaussian noise sigma 2.25 on normalized CLIP pixel tensor (VCD noise space), calibrated so mean P(Yes) falls ~0.95 -> ~0.38 as in paper Fig. 2 (0.99 -> 0.40)",
+    "Tracing keeps questions the clean model answers 'Yes' (argmax) with P_clean - P_corrupted >= 0.1",
     "All queried-category COCO bounding boxes; any-overlap patches after CLIP resize/crop",
     "Visual groups use before first/after last object patch; interior background patches omitted",
     "Text groups use all tokens before/after object span after image, excluding last token",
-    "Capitalized single-token Yes matching LLaVA answer convention, full-vocabulary softmax; author token ID unreported",
-    "Undefined RR for clean-corrupted <= 1e-6; no RR clipping",
-    "Image-balanced mean RR, then rank layers; stable layer-index tie break",
-    "IRI captures source activations before injection, applies to last token of every decoding forward",
-    "Canonical Vicuna v1 LLaVA prompt, greedy decoding, binary max 64 tokens"
+    "Capitalized single-token Yes (id 3869), full-vocabulary softmax",
+    "Restoration computed by exact suffix recomputation from the corrupted run (verified identical to full recompute up to fp16 rounding)",
+    "Image-balanced mean RR, then rank layers; stable layer-index tie break; no clipping",
+    "IRI captures source activations before injection, applies to last token of every decoding forward"
   ]
 }

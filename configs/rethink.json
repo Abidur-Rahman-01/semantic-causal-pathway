@@ -1,0 +1,42 @@
+{
+  "study": "Rethinking FCCT/IRI: reproduction, decoding confounds, error decomposition, calibrated injection",
+  "seed": 17,
+  "pope_seed": 55,
+  "prompt_suffix": " Please answer this question with one word.",
+  "max_new_tokens": 64,
+  "min_probability_gap": 0.1,
+  "protocols": {
+    "sampling": {"do_sample": true, "temperature": 1.0, "top_p": 1.0, "seed": 55},
+    "greedy": {"do_sample": false},
+    "sampling_t05": {"do_sample": true, "temperature": 0.5, "top_p": 1.0, "seed": 55}
+  },
+  "c_iri_grid": [0.5, 1, 2, 4, 8],
+  "val": {"positives_per_image": 3, "selection_images": 250},
+  "mechanism": {"max_traced_per_group": 150},
+  "vcd": {"alpha": 1.0, "beta": 0.1, "noise_step": 500},
+  "ablation_split": "adversarial",
+  "bootstrap_resamples": 2000,
+  "models": {
+    "llava": {
+      "backend": "llava",
+      "base_config": "configs/fcct_llava15.json",
+      "noise_sigma": 2.25,
+      "iri_lambda": [0.26, 0.16],
+      "iri_lambda_source": "paper, LLaVA-1.5-7B",
+      "profile": "outputs/fcct/profile.json"
+    },
+    "qwen": {
+      "backend": "qwen",
+      "model_id": "Qwen/Qwen2.5-VL-3B-Instruct",
+      "revision": "66285546d2b821cf421d4f5eb2576359d3770cd3",
+      "dtype": "bfloat16",
+      "device": "cuda",
+      "attn_implementation": "sdpa",
+      "iri_lambda": [0.20, 0.10],
+      "iri_lambda_source": "paper value for Qwen-VL-Chat (closest family; none published for Qwen2.5-VL-3B)",
+      "sigma_grid": [1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0],
+      "sigma_target_p_corrupted": 0.38,
+      "calibration_questions": 100
+    }
+  }
+}

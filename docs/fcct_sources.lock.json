@@ -25,9 +25,27 @@
   },
   "sources/instances_val2014.json": {
     "sha256": "e1b4d1bc54906827b1a029981b1c77f2088bd4462569b7615db7929070c3ab47",
-    "url": "http://images.cocodataset.org/annotations/annotations_trainval2014.zip",
+    "url": "https://s3.amazonaws.com/images.cocodataset.org/annotations/annotations_trainval2014.zip",
     "zip_member": "annotations/instances_val2014.json",
     "zip_crc32": 642745279,
     "bytes": 160682675
+  },
+  "sources/vcd/coco_pope_random.json": {
+    "url": "https://raw.githubusercontent.com/DAMO-NLP-SG/VCD/d6568ff81b8fd306a49e630df44f2db5c2300191/experiments/data/POPE/coco/coco_pope_random.json",
+    "sha256": "ac25245170b975a5bdf9080b23fd431dfe6be458bc038259c1f4f09a6bef7994",
+    "bytes": 368166,
+    "git_blob": "cd2b137f786675decb7442675929885125eeb083"
+  },
+  "sources/vcd/coco_pope_popular.json": {
+    "url": "https://raw.githubusercontent.com/DAMO-NLP-SG/VCD/d6568ff81b8fd306a49e630df44f2db5c2300191/experiments/data/POPE/coco/coco_pope_popular.json",
+    "sha256": "fa3a986eb3d586ceb527371112ad7170f398835cbe0a3f08a7e888771dbd8bd6",
+    "bytes": 367190,
+    "git_blob": "a8d46c7c607c1c98cdd730145a9033113008b5b8"
+  },
+  "sources/vcd/coco_pope_adversarial.json": {
+    "url": "https://raw.githubusercontent.com/DAMO-NLP-SG/VCD/d6568ff81b8fd306a49e630df44f2db5c2300191/experiments/data/POPE/coco/coco_pope_adversarial.json",
+    "sha256": "185d7eb49958c882f15d46c51d5c0456fbd5efbf24c57ff8b7adc6648870c6ac",
+    "bytes": 367458,
+    "git_blob": "eac54e1e121cf20c7b4befe67eae24936cb5fb00"
   }
 }

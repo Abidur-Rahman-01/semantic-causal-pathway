@@ -3,208 +3,156 @@
 Target: [arXiv:2511.05923v3](https://arxiv.org/abs/2511.05923v3), AAAI 2026.
 The author [FCCT-IRI repository](https://github.com/QimingLi-scir/FCCT-IRI)
 was empty at inspection on 2026-11-07. This implementation is a reconstruction.
-No numerical reproduction is claimed until actual inference and comparison finish.
 
-## Scope and completion requirements
+## Results (completed run, 2026-11-23, RTX 5080 16 GB)
 
-The executable path currently covers LLaVA-1.5-7B FCCT tracing, deriving IRI layer
-weights from those traces, and paired original COCO POPE evaluation. It does not
-reproduce the entire paper. In particular:
+Artifacts: `outputs/fcct/report/report.md`, `comparison.json`, `fcct_heatmaps.png`,
+raw traces `outputs/fcct/trace.jsonl`, predictions `outputs/fcct/pope_*.jsonl`,
+RR-weighting sensitivity `outputs/fcct/ablations/summary.json`.
 
-| Paper item | Local support | Still required for the original result |
+### FCCT (Figure 3, LLaVA-1.5-7B) — reproduced qualitatively
+
+1,371 questions on 500 COCO images; 1,088 traced (131 clean answer not "Yes",
+70 object cropped out, 82 corruption gap < 0.1). Mean P(Yes) clean 0.908 →
+corrupted 0.185. All three findings appear:
+
+1. Last-token MHSA has the strongest attention effect, in middle layers (peak L16, then L15, L13).
+2. MLP three-stage progression: object visual tokens (early, ~L4–8) → object/late
+   text tokens (~L8–14) → last token (L15–23).
+3. Hidden states: object-visual tokens dominate layers 0–10, last token dominates
+   layers 15–31, with the shift around L14 (paper: shallow 0–10, deep 18–31, shift ~14).
+
+IRI layers selected from the profile: MHSA sources 13/15/16, MLP sources 15/16/18.
+
+### POPE (Table 2, LLaVA-1.5-7B, 9,000 questions)
+
+Paper/VCD protocol (sampling T=1, top_p=1, "Please answer this question with one word."):
+
+| Split | Regular Acc / F1 (paper) | IRI Acc / F1 (paper) |
 |---|---|---|
-| Figure 3, LLaVA FCCT | Three component outputs, seven token categories, 32 layers, curve plotting | Original subset, token assignments, noise specification and RR aggregation |
-| Figure 3, Qwen-VL-Chat | No adapter | Original Qwen-VL-Chat checkpoint/backend; Qwen2.5-VL is a different model |
-| Figure 4, attention | Not implemented | Original 3,000 VQAs and attention normalization protocol |
-| Tables 1–2, IRI | Published equations and LLaVA hyperparameters; original POPE evaluation | Original author layer RRs, exact prompt/decoding and implementation |
-| Table 1, MME | Reference targets recorded; no evaluator integration | Official MME assets, task pairing and evaluation protocol |
-| Table 3, CHAIR | Reference targets recorded; no evaluator integration | Original caption subset/prompts and official CHAIR evaluator |
-| Table 4, MMHal-Bench | Reference targets recorded; no judge run | Original GPT-4 judge snapshot, instructions, decoding and outputs |
-| Table 4, MHumanEval | Reference targets recorded; no human scores fabricated | Original 146 examples and three real human annotators |
-| Table 5, additional models | Not implemented | Qwen2-VL-7B and InternVL2-8B adapters and unreported IRI settings |
-| Table 6, ablations | Scales, source/target counts and normalization configurable | Original settings and complete independently run ablations |
-| Table 7, latency | Not reproduced | Original hardware and measurement protocol |
+| random | **83.47 / 81.49** (83.29 / 81.33) | 83.60 / 81.59 (89.76 / 89.32) |
+| popular | **82.03 / 80.28** (81.88 / 80.06) | 82.33 / 80.47 (87.67 / 87.07) |
+| adversarial | **79.90 / 78.47** (78.96 / 77.57) | 80.20 / 78.76 (85.17 / 84.18) |
 
-## Installation and public assets
+* **The baseline reproduces within 1 pp on all six numbers.** The paper's Regular
+  (and VCD) rows equal VCD's published MSCOCO numbers, which identifies the
+  protocol; greedy decoding instead gives 87.07 / 85.83 / 83.60 accuracy.
+* **IRI with the paper's equations and λa=0.26, λm=0.16 does not reproduce the gain**
+  (+0.1 to +0.3 pp vs. paper +5.8 to +6.5; McNemar p ≥ 0.09; greedy: −0.1 to −0.2 pp).
+  Only 23–33 of 3,000 answers per split change. The cause is scale: our last-token
+  RRs peak at 0.21 (MHSA) and 0.19 (MLP), so λ·RR ≈ 0.05 and, after the norm
+  preservation of eq. (5), the injection barely rotates the target activation.
+  The RR magnitude depends on unpublished choices (noise level, RR aggregation);
+  the paper's ablation "w/o RRs" (weights 1) still gains +5.5 pp, which implies
+  effective weights of order 1.
 
-Use the repository's Python 3.11 environment. The versions tested locally are in
-`requirements-fcct.txt`; the authors' package versions are unknown. On a new CUDA
-12.4 environment, install PyTorch before the other requirements:
+RR-weighting sensitivity (same seeds and regular answers; `outputs/fcct/ablations/summary.json`):
+
+| IRI weights | random Acc (Δ) | popular Acc (Δ) | adversarial Acc / F1 (Δ Acc) | McNemar p |
+|---|---|---|---|---|
+| raw RR (paper eq. 3–4) | 83.60 (+0.13) | 82.33 (+0.30) | 80.20 / 78.76 (+0.30) | 0.56 / 0.16 / 0.093 |
+| RR / max source RR | 84.33 (+0.87) | 82.87 (+0.83) | 81.60 / 80.00 (+1.70) | 0.007 / 0.02 / 5e-8 |
+| uniform = paper "w/o RRs" | 85.03 (+1.57) | 83.17 (+1.13) | 81.70 / 80.24 (+1.80) | 1e-6 / 0.002 / 2e-8 |
+| *paper, full IRI* | *89.76 (+6.47)* | *87.67 (+5.79)* | *85.17 / 84.18 (+6.21)* | |
+| *paper, w/o RRs* | | | *84.42 / 83.92 (+5.46)* | |
+
+Order-1 weights give a real, highly significant IRI gain, which confirms the
+mechanism and that RR scale suppressed it. The gain is about one third of the
+paper's. Remaining unpublished factors that could account for the gap include the
+λ values (Table 6 says λ was "individually optimized" per setting), the RR scale and
+aggregation, which tokens/steps are injected during generation, and the author backend.
+
+## Scope
+
+| Paper item | Status |
+|---|---|
+| Figure 3, LLaVA FCCT | Done; qualitative agreement |
+| Table 2, POPE LLaVA Regular | Done; within 1 pp |
+| Table 2, POPE LLaVA IRI | Done; gain not reproduced with raw RR weights |
+| Table 6, RR ablation | Partial: "w/o RRs" and a max-normalized variant (sampling protocol) |
+| Figure 3/Tables for Qwen-VL-Chat, LLaVA-NeXT, Qwen2-VL, InternVL2 | Not implemented |
+| Figure 4 attention, MME, CHAIR, MMHal-Bench, MHumanEval, Table 7 latency | Not implemented; targets in `configs/fcct_paper_targets.json` |
+
+## Running
 
 ```powershell
-python -m pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cu124
-python -m pip install -r requirements-fcct.txt
+.\.venv\Scripts\python.exe fcct.py check          # assets, model checksums, >=14 GiB GPU free
+.\.venv\Scripts\python.exe -u fcct.py run         # trace -> profile -> POPE (both protocols) -> report
+.\.venv\Scripts\python.exe -u fcct.py ablate --rr-weighting uniform --protocol vcd_sampling
+.\.venv\Scripts\python.exe -u fcct.py ablate --rr-weighting max_normalized --protocol vcd_sampling
 ```
 
-From the repository root:
+Stages can be run separately (`trace`, `profile`, `evaluate [--protocol NAME]`, `report`).
+`--config` is a global option placed before the command. Every result file has a
+`.meta.json` sidecar with config/code/manifest/environment hashes; a resume with
+changed inputs is refused. Results are appended one complete sample per line; an
+interrupted final line is dropped on resume. Exit code 3 means a completed run whose
+metrics fall outside the ±1 pp tolerance (an honest outcome, not a crash).
+
+Run time on one RTX 5080: tracing 3.5 h, each POPE protocol ~55 min (regular + IRI),
+each IRI-only ablation ~30 min. Peak GPU memory 13.8 GiB (FP16, SDPA).
+
+## Assets
 
 ```powershell
-.\.venv\Scripts\python.exe scripts/setup_fcct.py --paper --pope --annotations --model
+.\.venv\Scripts\python.exe scripts/setup_fcct.py --paper --pope --annotations-fast --model
 .\.venv\Scripts\python.exe fcct.py prepare --download-images
-.\.venv\Scripts\python.exe fcct.py check
 ```
 
-The model is `llava-hf/llava-1.5-7b-hf`, pinned to
-`b234b804b114d9e37bb655e11cbbb5f5e971b7a9`. These are HF-converted weights;
-equivalence to the original author's runtime has not been verified. Model weights
-require approximately 14 GB of disk space. The official COCO annotation archive
-and selected original images require additional space. Downloads use atomic
-temporary files; failed downloads do not count as complete assets. Rerunning setup
-reuses completed files; interrupted individual HTTP downloads restart.
-
-Original POPE files are pinned to AoiDragon/POPE commit
-`08d957b917e5a378a2f99d35b6293c536a66298b` and checked against upstream Git
-blob hashes. They contain 3,000 questions per split, 9,000 total. POPEv2 is not used.
-The downloaded source lock records SHA-256 hashes. COCO images retain their
-original licenses; see `data/fcct/dataset_card.json` after preparation.
-
-For a smaller annotation transfer, use `--annotations-fast` in place of
-`--annotations`. It reads the original validation-instances member using HTTP
-byte ranges and verifies its ZIP CRC. The full archive also contains much larger
-training annotations, which are unnecessary for this implementation.
-
-Preparation uses annotated objects in 500 seeded COCO val2014 images and excludes
-all POPE image IDs. Up to six distinct categories are queried per image. This is
-a new tracing set: the paper's original IDs and question list are unavailable.
-The question count may be below 3,000; the paper separately reports 3,000 VQAs
-for its attention visualization, and does not give its tracing question count.
-Every image is decoded, checked against COCO dimensions, and hashed. Images are
-stored in `data/fcct/images/` and fetched from the official COCO bucket as needed.
-
-The prepared local reconstruction contains **500 tracing images / 1,371 questions**
-and **500 separate POPE images / 9,000 questions**, with zero image overlap.
-The frozen manifest and annotation checksums are recorded in
-`docs/fcct_dataset_card.json`. This is a newly selected tracing subset.
-
-## Execution
-
-The default configuration is `configs/fcct_llava15.json`. GPU execution uses FP16
-without quantization or CPU offloading. The preflight requires at least 17 GiB
-free GPU memory; this is a conservative estimate, not a guarantee against OOM.
-Cached activations are stored on CPU. Vision projections are computed once per
-clean/corrupted input and reused across decoder patching runs.
-
-An eligible question requires up to 674 decoder forward passes: one clean, one
-corrupted, and 32 × 3 × 7 patch runs. Empty categories are recorded with null RR.
-One 3090 will take substantial time for a full run. Engineering measurements are
-needed before estimating its total duration. The paper used eight A100 80 GB GPUs.
-
-```powershell
-# Complete the supported path using already prepared assets:
-.\.venv\Scripts\python.exe fcct.py run
-
-# Or run stages separately:
-.\.venv\Scripts\python.exe fcct.py trace
-.\.venv\Scripts\python.exe fcct.py profile
-.\.venv\Scripts\python.exe fcct.py evaluate
-.\.venv\Scripts\python.exe fcct.py report --tolerance 1.0
-```
-
-`--config` is a global option and goes before the command. Use a new output root
-when changing scientific settings, code, packages, or datasets. A configuration,
-code, manifest, environment, or RR-profile change rejects resuming existing results.
-Whole samples are written atomically; errors never become model failures. A limit
-counts additional questions on a resume, not total questions.
-
-```powershell
-# Small engineering check. It cannot establish agreement with the paper.
-.\.venv\Scripts\python.exe fcct.py trace --limit 1
-.\.venv\Scripts\python.exe fcct.py profile --allow-partial
-.\.venv\Scripts\python.exe fcct.py evaluate --limit 6 --allow-partial
-.\.venv\Scripts\python.exe fcct.py report
-```
-
-A partial profile is useful only if the traced question has a positive corruption
-gap. Otherwise trace further questions; do not fill missing RRs with constants.
-Use a separate output root for partial-profile evaluation before evaluating with
-a subsequently completed profile. Report tolerance defaults to one percentage
-point. It is an explicit comparison criterion, not a guarantee of agreement.
-An otherwise completed report/run exits with code 3 if the measured metrics
-fall outside that tolerance; execution success does not imply paper agreement.
+* Model `llava-hf/llava-1.5-7b-hf` @ `b234b804b114d9e37bb655e11cbbb5f5e971b7a9` (HF conversion).
+* POPE: VCD's copies at `DAMO-NLP-SG/VCD@d6568ff8` (`data/fcct/sources/vcd/`, git-blob
+  pinned). Random/popular are content-identical to AoiDragon/POPE; adversarial is the
+  upstream file with its 57 "imange" typos, which a later POPE revision fixed. The
+  paper's baselines come from these files, so they are used verbatim.
+* Tracing set: 500 COCO val2014 images (seed 17) disjoint from all POPE images, up to
+  6 present categories each (1,371 questions). The authors' subset is unpublished.
 
 ## Method and reconstruction choices
 
-The code restores complete MHSA outputs after output projection, complete MLP
-outputs, or decoder-layer hidden outputs. It never substitutes individual attention
-heads or patches teacher-forced answers. It scores one configured `Yes` token
-(ID 3869 in the pinned tokenizer) with
-the full-vocabulary next-token softmax and computes unbounded probability-based
-RR. Zero, small, or negative clean-minus-corrupted gaps remain undefined; their
-exclusions are counted explicitly. No undefined value is coerced to zero.
+**Tracing.** Clean run, corrupted run (Gaussian noise σ=2.25 on the normalized CLIP
+pixel tensor, seeded per question), and 3 components × 7 token groups × 32 layers
+restoration runs. MHSA output is after `o_proj`, MLP output before the residual add,
+hidden is the decoder-layer output. P(Yes) is the full-vocabulary next-token softmax
+of token 3869 after "ASSISTANT:". RR = (P_patched − P_corr)/(P_clean − P_corr), unclipped.
+Questions are kept when the clean argmax is "Yes" and the gap ≥ 0.1. Layer curves
+average within image, then across images; ratio-of-means curves are also saved.
 
-The seven category assignments use COCO category bounding-box unions transformed
-through CLIP's resize and center crop. Any patch overlap counts. Objects completely
-removed by cropping are excluded. Crowd annotations are excluded. Early/late visual positions occur before the
-first/after the last object patch; nonobject patches between these boundaries are
-unassigned. Text spans are aligned with tokenizer offsets, including multiword
-object names. The final token is exclusive to the last-token group.
+Restorations use exact suffix recomputation. Attention is causal, so restoring at
+layer *l* for positions ≥ *p* leaves all layers < *l* and positions < *p* identical to
+the corrupted run. The runner therefore starts at layer *l* from the corrupted layer
+input, prepends the corrupted keys/values for positions < *p*, and batches the runs
+that share (*l*, *p*). On the 7B model, unpatched suffix runs reproduce the corrupted
+probability exactly, and patched runs match full-length recomputation within 8e-4
+(fp16 summation order). A unit test checks this against plain forward hooks.
 
-IRI independently ranks the last-token attention/MLP layer RRs. Each component
-uses its top three source layers and top ten target layers; an injection only uses
-sources in strictly earlier layers of the same forward. Each batch vector's L2
-norm is preserved. Original source outputs are cached before injection, and caches
-are reset at each forward, including autoregressive cached decoding. Hyperparameters
-are attention scale 0.26 and MLP scale 0.16 for LLaVA-1.5-7B.
+Noise σ was calibrated on 100 tracing images (σ ∈ {0.5…3}) to match the paper's
+Fig. 2 illustration (0.99 → 0.40): σ=2.25 gives 0.95 → 0.38 among correct answers.
+Token groups: COCO boxes of the queried category are mapped through CLIP resize +
+center crop; any-overlap patches are object tokens. Early/late visual are before the
+first/after the last object patch. Text groups use tokenizer offsets.
 
-Noise sigma 0.2, RGB-space corruption, clipping/rounding, seeded image selection,
-bbox grounding, within-image then across-image averaging, handling undefined RR,
-stable ranking ties, capitalized answer token, Vicuna system prompt, and binary
-generation budget are **local choices**. They are enumerated in the configuration
-and copied into provenance. They must not be described as recovered author settings.
-No parameters are fitted to match published test scores.
+**IRI.** Equations (3)–(5): top-3 source and top-10 target layers per component,
+ranked by last-token RR; only sources in strictly earlier layers are injected; the
+last-token output is renormalized to its original L2 norm. Sources are recorded before
+injection in the same forward pass, at every decoding step.
 
-POPE parsing follows the original upstream evaluator's first-sentence No/not/no
-rule, including its unusual treatment of empty outputs as affirmative; empty
-generation counts are reported. Metrics join predictions to references by stable
-sample IDs. Partial evaluations never pass numerical-reproduction criteria.
-This implementation evaluates the original COCO-only split. The paper does not
-specify Table 2's dataset/run aggregation, and its rounded accuracy values do not
-all correspond to single integer counts over 3,000 questions. Table comparisons
-therefore remain provisional even after completing this local benchmark.
+**POPE.** LLaVA `llava_v1` prompt with the image first, question plus
+" Please answer this question with one word.". Primary protocol: multinomial sampling,
+temperature 1, top_p 1, no top-k, per-question seed shared by regular and IRI.
+Cross-check: greedy decoding. Answers are parsed with the upstream POPE/VCD rule
+(first sentence contains No/not/no → no).
 
-Published reference numbers are isolated in `configs/fcct_paper_targets.json`.
-The paper's printed CHAIR formula names conflict with standard CHAIR metric names;
-no local substitute CHAIR calculation is provided or silently relabeled.
-Use the [original CHAIR implementation](https://github.com/LisaAnne/Hallucination/blob/master/utils/chair.py)
-when adding that benchmark.
+No hyperparameter was tuned on POPE for the primary result. The ablations are labelled
+sensitivity analyses of an unpublished scale, not replacements for the primary result.
 
-## Validation and artifacts
+## Validation
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-The FCCT tests include real, randomly initialized tiny Transformers LLaVA decoder
-integration: final hidden restoration recovers the clean probability, cached vision
-projection matches an ordinary forward, tuple-valued attention patching works,
-hooks clean up after exceptions, and IRI survives cached generation without stale
-cross-forward values. Numerical checks cover normalization, unbounded/undefined
-RR, grounding after center crop, deterministic noise, image-balanced profiles,
-resume rejection, and upstream POPE scoring. These are implementation checks,
-not experiments on the trained 7B checkpoint.
-
-After the FCCT-only cleanup, all 18 FCCT tests passed. A separate check
-on the downloaded, trained 7B checkpoint passed token alignment, vision-cache
-equivalence, final-hidden restoration, hook removal, and generation. Its record is
-`outputs/fcct_engineering_smoke.json`: the configured affirmative token is 3869,
-clean probability 0.9673872, corrupted probability 0.9488930, and probability after
-final-hidden restoration 0.9673872. This one-image check does not estimate benchmark
-accuracy or establish reproduction. The lowercase-token diagnostic is preserved
-separately to document why the affirmative token choice was corrected.
-
-Artifacts are under `data/fcct/` and `outputs/fcct/`. Completed runs save raw
-probabilities, token groups, patch RRs,
-exclusion counts, fitted curves, support per layer/group, paired generated text,
-code/config/data hashes, package versions, and a measured-vs-published report.
-Copies of the downloaded source and model checksum locks are kept in
-`docs/fcct_sources.lock.json` and `docs/fcct_model.lock.json` for review.
-
-The final local readiness report is `outputs/fcct_preflight.json`. All dataset
-and model checks passed; the physical GPU had about 2.6 GiB free while Ollama
-held its model. Full tracing/evaluation has not been run. The current state and
-remaining scope are recorded in `outputs/fcct_reproduction_status.json`.
-
-For exact reproduction, the missing author code, image/question list, corruption
-parameters, original layer RRs, model revisions, prompts/decoding settings, evaluation
-subsets and judge/annotation artifacts must become available. Obtaining these is
-necessary before an exact-results claim can be justified.
+22 tests cover the RR math, IRI normalization and cache reset during generation,
+exact suffix recomputation against hook-based full recomputation on a real tiny
+Transformers LLaVA, hook cleanup, grounding through center crop, seeded noise, image-
+balanced profiles, resume rejection and interrupted-append recovery, the POPE parser,
+McNemar, dataset isolation, and download integrity.

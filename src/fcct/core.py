@@ -120,16 +120,40 @@ class IRI:
     must be checked against author code if it becomes available.
     """
     def __init__(self, layers, rr: dict[str, list[float]], *, k_source=3, k_target=10,
-                 attention_scale=0.26, mlp_scale=0.16, normalize=True):
+                 attention_scale=0.26, mlp_scale=0.16, normalize=True, rr_weighting="raw",
+                 layer_override=None):
+        """``layer_override``: optional {component: {"sources": [...], "targets": [...]}}
+        replacing RR-ranked selection (layer-location ablations)."""
         self.layers, self.rr = layers, rr
         self.sources, self.targets = {}, {}
         for component in ("attention", "mlp"):
             if len(rr[component]) != len(layers):
                 raise ValueError("RR profile layer count differs from the loaded decoder")
-            self.sources[component] = select_layers(rr[component], k_source)
-            self.targets[component] = select_layers(rr[component], k_target)
+            if layer_override and component in layer_override:
+                chosen = layer_override[component]
+                if any(not 0 <= k < len(layers) for k in chosen["sources"] + chosen["targets"]):
+                    raise ValueError("Override layer index out of range")
+                self.sources[component] = sorted(chosen["sources"])
+                self.targets[component] = sorted(chosen["targets"])
+            else:
+                self.sources[component] = select_layers(rr[component], k_source)
+                self.targets[component] = select_layers(rr[component], k_target)
         self.scales = {"attention": attention_scale, "mlp": mlp_scale}
         self.normalize = normalize
+        # Layer selection always ranks raw RRs; only the eq. (3)/(4) weights vary.
+        # "raw": RR_k as printed in the paper. "max_normalized": RR_k / max source RR
+        # (unpublished-scale sensitivity). "uniform": weight 1 (paper ablation "w/o RRs").
+        if rr_weighting not in ("raw", "max_normalized", "uniform"):
+            raise ValueError(f"Unknown rr_weighting: {rr_weighting}")
+        self.rr_weighting = rr_weighting
+        self.weights = {}
+        for component in ("attention", "mlp"):
+            values = rr[component]
+            top = max(values[k] for k in self.sources[component])
+            if rr_weighting == "max_normalized" and top <= 0:
+                raise ValueError("max_normalized weighting needs a positive source RR")
+            self.weights[component] = [1.0 if rr_weighting == "uniform" else
+                                       v / top if rr_weighting == "max_normalized" else v for v in values]
         self._active = False
 
     @contextmanager
@@ -148,7 +172,7 @@ class IRI:
                 if index in self.sources[component]:
                     buffer[index] = tensor[:, -1, :].detach().clone()
                 if index in self.targets[component]:
-                    sources = [(self.rr[component][k], value) for k, value in buffer.items() if k < index]
+                    sources = [(self.weights[component][k], value) for k, value in buffer.items() if k < index]
                     return _replace(output, inject(tensor, sources, self.scales[component], self.normalize))
             return hook
 

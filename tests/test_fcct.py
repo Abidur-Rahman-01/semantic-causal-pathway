@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import sys
 import tempfile
@@ -22,9 +23,9 @@ from torch import nn
 from fcct.core import COMPONENTS, TOKEN_GROUPS, IRI, capture, inject, patch_component, recovery_rate, select_layers
 from fcct.data import prepare, validate_manifest
 from fcct.experiment import fit_profile, open_run
-from fcct.io import sha256, write_json, write_jsonl
-from fcct.llava import Llava15, gaussian_corruption, object_patch_indices, token_groups
-from fcct.report import binary_metrics, pope_answer, report
+from fcct.io import append_jsonl, read_results, sha256, write_json, write_jsonl
+from fcct.llava import Llava15, PrefixKV, gaussian_corruption, object_patch_indices, pixel_noise, token_groups
+from fcct.report import binary_metrics, mcnemar, pope_answer, report
 
 
 class MathTests(unittest.TestCase):
@@ -66,6 +67,14 @@ class MathTests(unittest.TestCase):
         self.assertTrue(np.array_equal(a, b))
         self.assertFalse(np.array_equal(a, c))
         self.assertEqual(a.dtype, np.uint8)
+
+    def test_pixel_noise_is_seeded_and_device_independent(self):
+        pixels = torch.zeros(1, 3, 8, 8, dtype=torch.float16)
+        a, b, c = pixel_noise(pixels, 2.0, 5), pixel_noise(pixels, 2.0, 5), pixel_noise(pixels, 2.0, 6)
+        self.assertTrue(torch.equal(a, b))
+        self.assertFalse(torch.equal(a, c))
+        self.assertEqual(a.dtype, torch.float16)
+        self.assertAlmostEqual(float(a.float().std()), 2.0, delta=0.5)
 
 
 class GeometryTests(unittest.TestCase):
@@ -143,6 +152,60 @@ class TinyTransformersTests(unittest.TestCase):
             self.assertFalse(self.layers[1].mlp._forward_hooks)
         self.assertEqual(self.adapter.probability(self.noisy), baseline)
 
+    def test_suffix_recomputation_is_exact(self):
+        """Restoring from (layer, position) with reused prefix equals full patched runs."""
+        clean_embeds = self.adapter.embed(self.clean)
+        noisy_embeds = self.adapter.embed(self.clean, self.noisy["pixel_values"])
+        clean = self.adapter.run_decoder(clean_embeds, capture_positions=list(range(1, 7)))
+        self.assertAlmostEqual(clean["p_yes"][0], self.adapter.probability(self.clean), places=6)
+        record = {}
+        corrupt = self.adapter.run_decoder(noisy_embeds, record=record)
+        self.assertAlmostEqual(corrupt["p_yes"][0], self.adapter.probability(self.noisy), places=6)
+        for layer in range(4):
+            for start in (1, 3, 6):
+                prefix = PrefixKV(record["keys"], record["values"], start)
+                plain = self.adapter.run_decoder(record["hidden_in"][layer][:, start:], layer, prefix)
+                self.assertAlmostEqual(plain["p_yes"][0], corrupt["p_yes"][0], places=6)
+                positions = list(range(start, 7))
+                jobs = [(c, positions, clean["captured"][layer, c][[p - 1 for p in positions]]) for c in COMPONENTS]
+                suffix = self.adapter.run_decoder(record["hidden_in"][layer][:, start:].expand(3, -1, -1), layer,
+                                                  PrefixKV(record["keys"], record["values"], start),
+                                                  patches=[(c, [p - start for p in q], v) for c, q, v in jobs])
+                for (component, q, v), value in zip(jobs, suffix["p_yes"]):
+                    with patch_component(self.layers[layer], component, q, v.unsqueeze(0)):
+                        full = self.adapter.probability(self.noisy)
+                    self.assertAlmostEqual(value, full, places=5)
+        # Restoring the final-layer hidden state of the last token recovers clean.
+        last = self.adapter.run_decoder(record["hidden_in"][3][:, 6:], 3, PrefixKV(record["keys"], record["values"], 6),
+                                        patches=[("hidden", [0], clean["captured"][3, "hidden"][[5]])])
+        self.assertAlmostEqual(last["p_yes"][0], clean["p_yes"][0], places=6)
+        for layer in self.layers:
+            self.assertFalse(layer._forward_hooks or layer.self_attn._forward_hooks or layer.mlp._forward_hooks)
+
+    def test_last_token_trace_matches_hook_based_restoration(self):
+        """Study tracer (suffix runs) equals hook-based full forwards at every layer."""
+        result = self.adapter.trace_last(self.clean, 1.0, 3)
+        noisy = {**self.clean, "pixel_values": pixel_noise(self.clean["pixel_values"], 1.0, 3)}
+        self.assertAlmostEqual(result["p_clean"], self.adapter.probability(self.clean), places=6)
+        self.assertAlmostEqual(result["p_corrupted"], self.adapter.probability(noisy), places=6)
+        with capture(self.layers, {"last": [6]}) as (cache, _):
+            self.adapter.probability(self.clean)
+        for layer in range(4):
+            for component in COMPONENTS:
+                with patch_component(self.layers[layer], component, [6], cache[layer, component]):
+                    full = self.adapter.probability(noisy)
+                self.assertAlmostEqual(result["p_patched"][component][layer], full, places=5)
+        self.assertAlmostEqual(result["p_patched"]["hidden"][3], result["p_clean"], places=6)
+
+    def test_iri_layer_override_is_respected(self):
+        rr = {"attention": [0.8, 0.7, 0.6, 0.5], "mlp": [0.9, 0.8, 0.6, 0.4]}
+        override = {"attention": {"sources": [2], "targets": [3]}, "mlp": {"sources": [0], "targets": [1, 3]}}
+        iri = IRI(self.layers, rr, layer_override=override, rr_weighting="uniform")
+        self.assertEqual(iri.sources, {"attention": [2], "mlp": [0]})
+        self.assertEqual(iri.targets, {"attention": [3], "mlp": [1, 3]})
+        with self.assertRaises(ValueError):
+            IRI(self.layers, rr, layer_override={"attention": {"sources": [9], "targets": [3]}})
+
     def test_iri_generation_cache_resets_for_every_forward(self):
         rr = {"attention": [0.8, 0.7, 0.6, 0.5], "mlp": [0.9, 0.8, 0.6, 0.4]}
         iri = IRI(self.layers, rr, k_source=2, k_target=4)
@@ -179,8 +242,9 @@ class ArtifactTests(unittest.TestCase):
         write_jsonl(manifest, [{"sample_id": s, "image_id": i} for s, i in (("a", 1), ("b", 1), ("c", 2), ("d", 3))])
         rows = []
         for name, image_id, rr in (("a", 1, 0.), ("b", 1, 1.), ("c", 2, 1.)):
-            rows.append({"sample_id": name, "image_id": image_id, "status": "complete", "patches": [
-                {"component": component, "group": group, "layer": layer, "rr": rr}
+            rows.append({"sample_id": name, "image_id": image_id, "status": "complete",
+                         "p_clean": 0.9, "p_corrupted": 0.4, "patches": [
+                {"component": component, "group": group, "layer": layer, "rr": rr, "p_patched": 0.4 + 0.5 * rr}
                 for component in COMPONENTS for group in TOKEN_GROUPS for layer in range(32)]})
         write_jsonl(trace, rows)
         write_json(trace.with_suffix(".meta.json"), {"manifest_sha256": sha256(manifest),
@@ -192,6 +256,7 @@ class ArtifactTests(unittest.TestCase):
         self.assertFalse(p["complete"])
         self.assertEqual(p["trace_image_ids"], [1, 2, 3])
         self.assertEqual(p["rr"]["attention"][0], 0.75)
+        self.assertAlmostEqual(p["ratio_of_means_curves"]["attention"]["last"][0], 2 / 3)
 
     def test_pope_matches_upstream_parser_and_confusion_counts(self):
         self.assertEqual(pope_answer("No, it is absent. Yes later."), "no")
@@ -206,6 +271,23 @@ class ArtifactTests(unittest.TestCase):
         self.assertEqual(result["accuracy"], 50.)
         self.assertEqual(result["f1"], 50.)
 
+    def test_mcnemar_counts_discordant_pairs(self):
+        rows = [{"label": "yes", "answers": {"regular": r, "iri": i}} for r, i in
+                [("Yes", "No")] * 2 + [("No", "Yes")] * 8 + [("Yes", "Yes")] * 5]
+        result = mcnemar(rows)
+        self.assertEqual((result["regular_only_correct"], result["iri_only_correct"]), (2, 8))
+        self.assertAlmostEqual(result["p_value"], 2 * (1 + 10 + 45) / 1024)
+
+    def test_interrupted_append_is_dropped_on_resume(self):
+        path = self.path / "r.jsonl"
+        append_jsonl(path, {"sample_id": "a"})
+        append_jsonl(path, {"sample_id": "b"})
+        with path.open("a", encoding="utf-8") as target:
+            target.write('{"sample_id": "c", "trunc')
+        self.assertEqual([r["sample_id"] for r in read_results(path)], ["a", "b"])
+        append_jsonl(path, {"sample_id": "c"})
+        self.assertEqual([r["sample_id"] for r in read_results(path)], ["a", "b", "c"])
+
     def test_partial_report_cannot_pass_paper_agreement(self):
         config = json.loads((ROOT / "configs/fcct_llava15.json").read_text())
         manifest, results, profile = (self.path / n for n in ("m.jsonl", "r.jsonl", "p.json"))
@@ -219,7 +301,7 @@ class ArtifactTests(unittest.TestCase):
         write_json(results.with_suffix(".meta.json"), {"manifest_sha256": sha256(manifest),
                    "extra": {"profile_sha256": sha256(profile)}, "config": config})
         with patch("fcct.report.plot_profile"):
-            summary = report(results, manifest, profile, ROOT, self.path / "report", tolerance=100)
+            summary = report({"vcd_sampling": results}, manifest, profile, ROOT, self.path / "report", tolerance=100)
         self.assertEqual(summary["status"], "partial_engineering_run")
         self.assertFalse(summary["exact_reproduction"])
         self.assertIsNone(summary["all_pope_metrics_within_tolerance"])
@@ -227,7 +309,7 @@ class ArtifactTests(unittest.TestCase):
         bad = [{**samples[0], "label": "yes", "answers": {"regular": "yes", "iri": "yes"}}]
         write_jsonl(results, bad)
         with self.assertRaisesRegex(ValueError, "do not match"):
-            report(results, manifest, profile, ROOT, self.path / "report")
+            report({"vcd_sampling": results}, manifest, profile, ROOT, self.path / "report")
 
     def test_dataset_preparation_is_deterministic_disjoint_and_checks_assets(self):
         config = {"data_root": "data/fcct", "seed": 17, "trace_images": 1, "questions_per_image": 6}
@@ -308,6 +390,61 @@ class ArtifactTests(unittest.TestCase):
             with self.assertRaises(requests.exceptions.ChunkedEncodingError):
                 setup_fcct.download("https://example.invalid/fixture", destination)
         self.assertFalse(destination.exists())
+
+
+class StudyTests(unittest.TestCase):
+    def test_vcd_contrast_and_plausibility_constraint(self):
+        from fcct.study import vcd_logits
+        clean = torch.tensor([2.0, 1.0, -5.0])
+        noisy = torch.tensor([1.0, 1.5, -5.0])
+        out = vcd_logits(clean, noisy, alpha=1.0, beta=0.1)
+        torch.testing.assert_close(out[:2], torch.tensor([3.0, 0.5]))
+        # p(token 2) / p_max = exp(-7) < beta: masked, as in VCD's cutoff on raw logits.
+        self.assertEqual(out[2].item(), -float("inf"))
+
+    def test_diffusion_noise_matches_vcd_schedule_and_is_seeded(self):
+        from fcct.study import diffusion_noise
+        x = torch.zeros(1, 3, 4, 4)
+        a, b, c = diffusion_noise(x, 500, 1), diffusion_noise(x, 500, 1), diffusion_noise(x, 500, 2)
+        self.assertTrue(torch.equal(a, b))
+        self.assertFalse(torch.equal(a, c))
+        betas = torch.sigmoid(torch.linspace(-6, 6, 1000)) * (0.5e-2 - 1e-5) + 1e-5
+        alpha_bar = torch.cumprod(1 - betas, 0)[500]
+        ones = diffusion_noise(torch.ones(1, 1, 64, 64), 500, 3)
+        noise = ones - alpha_bar.sqrt()
+        self.assertAlmostEqual(float(noise.std() / (1 - alpha_bar).sqrt()), 1.0, delta=0.1)
+
+    def test_location_layer_sets(self):
+        from fcct.study import layer_sets
+        profile = {"rr": {"attention": [i / 32 for i in range(32)], "mlp": [1 - i / 32 for i in range(32)]}}
+        first = layer_sets(profile, "first10")
+        self.assertEqual(first["attention"]["targets"], list(range(10)))
+        self.assertEqual(first["attention"]["sources"], [7, 8, 9])
+        self.assertEqual(first["mlp"]["sources"], [0, 1, 2])
+        last = layer_sets(profile, "last10")
+        self.assertEqual(last["attention"]["targets"], list(range(22, 32)))
+        r1, r2 = layer_sets(profile, "random", seed=1), layer_sets(profile, "random", seed=1)
+        self.assertEqual(r1, r2)
+        self.assertNotEqual(r1, layer_sets(profile, "random", seed=2))
+        self.assertEqual(len(r1["mlp"]["sources"]), 3)
+        self.assertEqual(len(set(r1["mlp"]["targets"])), 10)
+
+    def test_answer_sets_aggregate_surface_forms(self):
+        logp = torch.log_softmax(torch.tensor([0.0, 2.0, 1.0, 0.5, -1.0]), 0)
+        yes = float(torch.logsumexp(logp[[1, 2]], 0))
+        self.assertAlmostEqual(math.exp(yes), float(logp.exp()[1] + logp.exp()[2]), places=6)
+
+    def test_auroc_and_bootstrap(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import rethink_analysis as ra
+        scores, labels = [0.1, 0.4, 0.35, 0.8], [0, 0, 1, 1]
+        brute = np.mean([s1 > s0 for s1, l1 in zip(scores, labels) if l1 for s0, l0 in zip(scores, labels) if not l0])
+        self.assertAlmostEqual(ra.auroc(scores, labels), brute)
+        self.assertAlmostEqual(ra.auroc([1, 1, 1, 1], labels), 0.5)
+        mean, lo, hi = ra.paired_bootstrap(np.array([0, 1, 1, 0.]), np.array([1, 1, 1, 0.]), 500)
+        self.assertAlmostEqual(mean, 25.0)
+        self.assertLessEqual(lo, mean)
+        self.assertGreaterEqual(hi, mean)
 
 
 if __name__ == "__main__":

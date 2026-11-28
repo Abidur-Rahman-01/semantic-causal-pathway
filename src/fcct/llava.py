@@ -23,14 +23,51 @@ def prompt_for(question: str) -> str:
 def gaussian_corruption(image: Image.Image, sigma: float, seed: int) -> Image.Image:
     """RGB-space Gaussian noise, sigma in [0,1] units, followed by clipping.
 
-    Noise domain, sigma, clipping, and rounding are explicit reconstruction
-    choices because the paper does not report them.
+    Kept for engineering checks. The tracing protocol uses
+    ``pixel_noise`` (noise on the normalized CLIP input tensor, as in VCD).
     """
     if not math.isfinite(sigma) or sigma <= 0:
         raise ValueError("Noise sigma must be positive and finite")
     array = np.asarray(image.convert("RGB"), dtype=np.float32) / 255.0
     noise = np.random.default_rng(seed).normal(0, sigma, array.shape)
     return Image.fromarray(np.rint(np.clip(array + noise, 0, 1) * 255).astype(np.uint8))
+
+
+def pixel_noise(pixel_values: torch.Tensor, sigma: float, seed: int) -> torch.Tensor:
+    """Add seeded N(0, sigma^2) noise to the normalized CLIP pixel tensor.
+
+    The noise is drawn on CPU in float32 so it is identical across devices and
+    resumes, then cast to the model dtype. The whole image is corrupted; the
+    text prompt is untouched (paper: "Gaussian noise is added to the entire image").
+    """
+    if not math.isfinite(sigma) or sigma <= 0:
+        raise ValueError("Noise sigma must be positive and finite")
+    generator = torch.Generator().manual_seed(seed)
+    noise = torch.randn(pixel_values.shape, generator=generator, dtype=torch.float32)
+    noisy = pixel_values.float().cpu() + sigma * noise
+    return noisy.to(device=pixel_values.device, dtype=pixel_values.dtype)
+
+
+class PrefixKV:
+    """Minimal duck-typed HF cache for exact suffix recomputation.
+
+    ``update`` prepends a fixed, per-layer key/value prefix (from the corrupted
+    run) to the freshly computed suffix keys/values. With ``record=True`` it
+    stores the full-sequence keys/values of a from-scratch run instead.
+    """
+    def __init__(self, keys=None, values=None, length=0, record=False):
+        self.keys, self.values, self.length, self.record = keys, values, length, record
+        self.saved_keys, self.saved_values = {}, {}
+
+    def update(self, key, value, layer_idx, cache_kwargs=None):
+        if self.record:
+            self.saved_keys[layer_idx], self.saved_values[layer_idx] = key, value
+        if self.length:
+            batch = key.shape[0]
+            prefix_k = self.keys[layer_idx][:, :, :self.length].expand(batch, -1, -1, -1)
+            prefix_v = self.values[layer_idx][:, :, :self.length].expand(batch, -1, -1, -1)
+            key, value = torch.cat([prefix_k, key], dim=2), torch.cat([prefix_v, value], dim=2)
+        return key, value
 
 
 def object_patch_indices(image: Image.Image, boxes: list[list[float]], processor,
@@ -109,7 +146,8 @@ class Llava15:
         if device == "cuda" and not torch.cuda.is_available():
             raise RuntimeError("CUDA requested but unavailable; choose a documented CPU configuration explicitly")
         self.model = LlavaForConditionalGeneration.from_pretrained(
-            model_id, revision=revision, dtype=dtype, attn_implementation="eager",
+            model_id, revision=revision, dtype=dtype,
+            attn_implementation=config.get("attn_implementation", "sdpa"),
             local_files_only=local_files_only, low_cpu_mem_usage=True).to(device).eval()
         self.device, self.dtype = torch.device(device), dtype
         self.layers = self.model.model.language_model.layers
@@ -126,6 +164,14 @@ class Llava15:
         self.yes_token_id = ids[0]
         if self.yes_token_id != config["expected_yes_token_id"]:
             raise ValueError("Affirmative token ID differs from the frozen configuration")
+        no_ids = self.processor.tokenizer.encode("No", add_special_tokens=False)
+        if len(no_ids) != 1:
+            raise ValueError(f"'No' must encode to one token, got {no_ids}")
+        self.no_token_id = no_ids[0]
+        # LLaVA answers "Yes"/"No" (one token each); these carry ~all first-token
+        # mass (reported as yes_no_mass), so the answer sets are single tokens.
+        self.yes_ids, self.no_ids = [self.yes_token_id], [self.no_token_id]
+        self.name = "llava-1.5-7b"
 
     def batch(self, image: Image.Image, question: str, object_name: str | None = None):
         prompt = prompt_for(question)
@@ -157,14 +203,94 @@ class Llava15:
     @torch.inference_mode()
     def trace_batch(self, batch):
         """Cache the fixed vision projection once for all decoder patch runs."""
+        return {"inputs_embeds": self.embed(batch), "attention_mask": batch["attention_mask"]}
+
+    @torch.inference_mode()
+    def embed(self, batch, pixel_values=None):
+        """Token embeddings with projected CLIP features scattered into image slots."""
         backbone = self.model.model
         embeddings = backbone.get_input_embeddings()(batch["input_ids"])
-        features = torch.cat(backbone.get_image_features(batch["pixel_values"]), dim=0)
+        pixels = batch["pixel_values"] if pixel_values is None else pixel_values
+        features = torch.cat(list(backbone.get_image_features(pixels)), dim=0)
         features = features.to(device=embeddings.device, dtype=embeddings.dtype)
         mask = backbone.get_placeholder_mask(batch["input_ids"], inputs_embeds=embeddings,
                                               image_features=features)
-        return {"inputs_embeds": embeddings.masked_scatter(mask, features),
-                "attention_mask": batch["attention_mask"]}
+        return embeddings.masked_scatter(mask, features)
+
+    @torch.inference_mode()
+    def run_decoder(self, hidden, start_layer=0, prefix=None, record=None, patches=None,
+                    capture_positions=None):
+        """Run decoder layers ``start_layer..L-1`` on a suffix and return P(yes).
+
+        ``hidden`` is the input of ``start_layer`` for absolute positions
+        ``offset..T-1`` where ``offset = prefix.length`` (0 without a prefix).
+        Attention is causal, so positions before the earliest restored position
+        and layers before the restored layer are unchanged by a patch: reusing
+        the corrupted run's prefix keys/values and layer input is exact up to
+        floating-point summation order.
+
+        ``record``: dict filled with per-layer inputs (``hidden_in``) and the
+        run's full keys/values (``keys``/``values``); prefix-free runs only.
+        ``patches``: one ``(component, rel_positions, values)`` per batch row,
+        applied at ``start_layer``.
+        ``capture_positions``: absolute positions whose attention/MLP/hidden
+        outputs are copied to CPU for every layer (clean run).
+        """
+        from .core import _tensor, component_module
+        language = self.model.model.language_model
+        offset = prefix.length if prefix is not None else 0
+        batch, length, _ = hidden.shape
+        total = offset + length
+        positions = torch.arange(offset, total, device=hidden.device)
+        position_ids = positions.unsqueeze(0).expand(batch, -1)
+        position_embeddings = language.rotary_emb(hidden, position_ids)
+        keys = torch.arange(total, device=hidden.device)
+        mask = (keys[None, :] <= positions[:, None])[None, None]  # bool, True = attend
+        if language.config._attn_implementation == "eager":  # eager adds the mask to scores
+            mask = torch.zeros(mask.shape, dtype=hidden.dtype, device=hidden.device).masked_fill(
+                ~mask, torch.finfo(hidden.dtype).min)
+        if record is not None and offset:
+            raise ValueError("Recording requires a prefix-free run")
+        cache = prefix if prefix is not None else PrefixKV(record=record is not None)
+        handles, captured = [], {}
+        try:
+            if patches is not None:
+                if len(patches) != batch:
+                    raise ValueError("Need exactly one patch per batch row")
+                layer = self.layers[start_layer]
+                for component in ("attention", "mlp", "hidden"):
+                    rows = [(i, p) for i, p in enumerate(patches) if p[0] == component]
+                    if rows:
+                        handles.append(component_module(layer, component).register_forward_hook(
+                            _row_patch_hook(rows, length)))
+            if capture_positions is not None:
+                index = torch.tensor(capture_positions, device=hidden.device) - offset
+                for layer_index in range(start_layer, len(self.layers)):
+                    for component in ("attention", "mlp", "hidden"):
+                        def hook(module, args, output, key=(layer_index, component)):
+                            captured[key] = _tensor(output)[0, index].detach().to("cpu", copy=True)
+                        handles.append(component_module(self.layers[layer_index], component)
+                                       .register_forward_hook(hook))
+            if record is not None:
+                record["hidden_in"] = {}
+            for layer_index in range(start_layer, len(self.layers)):
+                if record is not None:
+                    record["hidden_in"][layer_index] = hidden
+                hidden = self.layers[layer_index](
+                    hidden, attention_mask=mask, position_ids=position_ids, past_key_values=cache,
+                    cache_position=positions, position_embeddings=position_embeddings)
+        finally:
+            for handle in handles:
+                handle.remove()
+        if record is not None:
+            record["keys"], record["values"] = cache.saved_keys, cache.saved_values
+        logits = self.model.lm_head(language.norm(hidden[:, -1:]))[:, 0].float()
+        probabilities = torch.softmax(logits, dim=-1)
+        result = {"p_yes": probabilities[:, self.yes_token_id].tolist(),
+                  "top_token": logits.argmax(dim=-1).tolist()}
+        if capture_positions is not None:
+            result["captured"] = captured
+        return result
 
     @torch.inference_mode()
     def probability(self, batch):
@@ -174,9 +300,91 @@ class Llava15:
         return float(torch.softmax(output.logits[0, -1].float(), dim=-1)[self.yes_token_id])
 
     @torch.inference_mode()
-    def generate(self, image, question, max_new_tokens):
-        batch, _ = self.batch(image, question)
+    def generate(self, image, question, max_new_tokens, protocol=None, seed=None):
+        """Generate an answer; ``protocol`` sets prompt suffix and decoding."""
+        protocol = protocol or {"do_sample": False}
+        batch, _ = self.batch(image, question + protocol.get("prompt_suffix", ""))
         length = batch["input_ids"].shape[1]
-        output = self.model.generate(**batch, do_sample=False, num_beams=1,
-                                     max_new_tokens=max_new_tokens, use_cache=True)
+        options = {"do_sample": False, "num_beams": 1}
+        if protocol.get("do_sample"):
+            if seed is None:
+                raise ValueError("Sampling protocols require an explicit per-sample seed")
+            torch.manual_seed(seed)
+            # top_k=0 disables HF's default top-k=50, matching VCD (top_k=None).
+            options = {"do_sample": True, "num_beams": 1, "temperature": protocol["temperature"],
+                       "top_p": protocol["top_p"], "top_k": 0}
+        output = self.model.generate(**batch, **options, max_new_tokens=max_new_tokens, use_cache=True,
+                                     pad_token_id=self.processor.tokenizer.pad_token_id)
         return self.processor.tokenizer.decode(output[0, length:], skip_special_tokens=True).strip()
+
+
+def _row_patch_hook(rows, length):
+    """Forward hook restoring clean values in selected rows/positions only."""
+    from .core import _replace, _tensor
+
+    def hook(module, args, output):
+        tensor = _tensor(output)
+        patched = tensor.clone()
+        for row, (_, positions, values) in rows:
+            if not positions or min(positions) < 0 or max(positions) >= length:
+                raise ValueError("Invalid or empty patch positions")
+            if values.shape != (len(positions), tensor.shape[-1]):
+                raise ValueError("Clean and corrupted activation shapes differ")
+            patched[row, positions] = values.to(device=tensor.device, dtype=tensor.dtype)
+        return _replace(output, patched)
+    return hook
+
+
+# --- Common study interface (shared with fcct.qwen.QwenVL) -----------------
+
+def _llava_prepare(self, image, text):
+    """Device batch for one image and one user text (already including any suffix)."""
+    return self.batch(image, text)[0]
+
+
+@torch.inference_mode()
+def _llava_logits(self, batch, pixel_values=None):
+    """Full-vocabulary next-token logits after the prompt (float32)."""
+    inputs = dict(batch)
+    if pixel_values is not None:
+        inputs["pixel_values"] = pixel_values
+    return self.model(**inputs, use_cache=False, logits_to_keep=1).logits[0, -1].float()
+
+
+@torch.inference_mode()
+def _llava_generate_batch(self, batch, max_new_tokens, protocol, seed):
+    length = batch["input_ids"].shape[1]
+    options = {"do_sample": False, "num_beams": 1}
+    if protocol.get("do_sample"):
+        torch.manual_seed(seed)
+        options = {"do_sample": True, "num_beams": 1, "temperature": protocol["temperature"],
+                   "top_p": protocol["top_p"], "top_k": 0}
+    output = self.model.generate(**batch, **options, max_new_tokens=max_new_tokens, use_cache=True,
+                                 repetition_penalty=1.0, pad_token_id=self.processor.tokenizer.pad_token_id)
+    return self.processor.tokenizer.decode(output[0, length:], skip_special_tokens=True).strip()
+
+
+@torch.inference_mode()
+def _llava_trace_last(self, batch, sigma, seed):
+    """Last-token restoration RR for attention/MLP/hidden at every layer (exact suffix runs)."""
+    length = batch["input_ids"].shape[1]
+    clean = self.run_decoder(self.embed(batch), capture_positions=[length - 1])
+    record = {}
+    noisy = pixel_noise(batch["pixel_values"], sigma, seed)
+    corrupt = self.run_decoder(self.embed(batch, noisy), record=record)
+    result = {"p_clean": clean["p_yes"][0], "p_corrupted": corrupt["p_yes"][0],
+              "clean_top_token": clean["top_token"][0], "p_patched": {c: [] for c in ("attention", "mlp", "hidden")}}
+    components = ("attention", "mlp", "hidden")
+    for layer in range(len(self.layers)):
+        hidden = record["hidden_in"][layer][:, length - 1:].expand(3, -1, -1)
+        patches = [(c, [0], clean["captured"][layer, c]) for c in components]
+        out = self.run_decoder(hidden, layer, PrefixKV(record["keys"], record["values"], length - 1), patches=patches)
+        for c, value in zip(components, out["p_yes"]):
+            result["p_patched"][c].append(value)
+    return result
+
+
+Llava15.prepare = _llava_prepare
+Llava15.logits = _llava_logits
+Llava15.generate_batch = _llava_generate_batch
+Llava15.trace_last = _llava_trace_last

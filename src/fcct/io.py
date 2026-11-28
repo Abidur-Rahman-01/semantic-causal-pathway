@@ -40,6 +40,32 @@ def write_jsonl(path: Path, rows):
     temp.replace(path)
 
 
+def append_jsonl(path: Path, row):
+    """Append one complete JSON line and flush it to disk."""
+    import os
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as target:
+        target.write(json.dumps(row, allow_nan=False) + "\n")
+        target.flush()
+        os.fsync(target.fileno())
+
+
+def read_results(path: Path) -> list[dict]:
+    """Read appended results, dropping (and truncating) one interrupted final line.
+
+    Only an unterminated last line can be partial; corruption anywhere else
+    is an error.
+    """
+    path = Path(path)
+    data = path.read_bytes()
+    if data and not data.endswith(b"\n"):
+        cut = data.rfind(b"\n") + 1
+        path.write_bytes(data[:cut])
+        data = data[:cut]
+    return [json.loads(line) for line in data.decode("utf-8").splitlines() if line.strip()]
+
+
 def environment():
     packages = {}
     for name in ("torch", "transformers", "numpy", "Pillow", "accelerate", "huggingface-hub",
