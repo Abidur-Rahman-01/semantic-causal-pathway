@@ -204,6 +204,9 @@ def table_int8(I):
     write("int8_control", lines + [r"\bottomrule", r"\end{tabular}"])
 
 
+STATUS = {"pass": "pass", "pass_within_noise": r"pass$^\dagger$"}  # dagger: see app:amendments (int8 within noise)
+
+
 def table_checks():
     """Implementation checks from every run.json: cached vs full forwards, and the read-back cross-check."""
     from fcct.om_views import CONFIGS
@@ -223,14 +226,14 @@ def table_checks():
                     continue
                 cross.append(f"{NAMES[m]} & {split} & {x['rows']} & {100 * x['share_within_tolerance']:.2f} ({x['tolerance']:g}) & "
                              f"{100 * x['decision_agreement']:.2f} & {x['mean_abs_diff']:.3f} & "
-                             f"{x['auroc_reference']:.2f} / {x['auroc_cached']:.2f} \\\\")
+                             f"{x['auroc_reference']:.2f} / {x['auroc_cached']:.2f} & {STATUS[x.get('status', 'pass')]} \\\\")
     if verify:
         write("checks_cached", [r"\begin{tabular}{llrrr}", r"\toprule",
                                 r"Model & Config & Passes & Full forwards checked & Max $|\Delta$margin$|$ \\", r"\midrule",
                                 *verify, r"\bottomrule", r"\end{tabular}"])
     if cross:
-        write("checks_readback", [r"\begin{tabular}{llrrrrr}", r"\toprule",
-                                  r"Model & Split & Items & Within tol.\ (\%) (tol.) & Decision agr.\ (\%) & Mean $|\Delta|$ & AUROC uncached / cached \\",
+        write("checks_readback", [r"\begin{tabular}{llrrrrrl}", r"\toprule",
+                                  r"Model & Split & Items & Within tol.\ (\%) (tol.) & Decision agr.\ (\%) & Mean $|\Delta|$ & AUROC uncached / cached & Status \\",
                                   r"\midrule", *cross, r"\bottomrule", r"\end{tabular}"])
 
 

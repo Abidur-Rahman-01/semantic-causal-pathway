@@ -156,3 +156,11 @@ repeated across POPE splits are scored once) with RePOPE labels; POPE labels are
   was added. For the items whose decision the rich configuration flips (repaired misses, new false positives, lost
   hits, fixed false positives), it reports the share inside the escalation band and the median distance to the
   threshold. It explains the R5 verdict and is reported as post hoc; it does not enter any verdict.
+- **2026-11-29, int8 cross-check "pass within noise" (implementation check, not R1–R5).** qwen7b/base/dashb met
+  the mean (0.144) and AUROC (92.72 vs 92.81) criteria but not decision agreement (98.25% < 99%). All 47
+  disagreements have |reference margin| < 0.498, below the run's own cached-vs-uncached int8 difference (0.524).
+  Agreement outside that band is 100% on dev, test and DASH-B; DASH-B has 13.3% of items with |m| < 0.52, against
+  2.4% (dev) and 2.9% (test). `om_run.cross_check` now records `status` = pass | pass_within_noise | fail. The
+  second status requires the mean and AUROC criteria and every disagreement inside the measured noise. It is
+  flagged (†) in the checks table. The DASH-B store was complete when the old rule raised. Its check was recomputed
+  with the new rule, and the probe_train split was run afterwards.
