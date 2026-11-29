@@ -30,6 +30,10 @@ SPLIT_FILES = {"probe_train": "data/fcct/probe_train.jsonl", "dev": "data/fcct/v
                "test": "data/fcct/pope.jsonl", "dashb": "data/fcct/dashb.jsonl"}
 CAPTURE = {"probe_train": True, "dev": True, "test": True, "dashb": False}
 SCORE = {"probe_train": False, "dev": True, "test": True, "dashb": True}
+# int8 (LLM.int8) cached and uncached forwards differ (outlier columns are chosen per call). Where no prefix is
+# shared (DASH-B: one question per image, no stage capture) int8 models use uncached forwards in every
+# configuration, the numerical path of the read-back stores; the cross-check is then exact.
+UNCACHED_INT8 = {"dashb"}
 
 
 def prompt_for(row, split: str, suffix: str) -> str:
@@ -134,6 +138,9 @@ def main():
         print(f"[{args.model}/{args.config}] {split}: {len(rows)} questions, {len(store.plan)} images, "
               f"{len(pending)}/{store.count} chunks pending", flush=True)
         capturer.verified = 0
+        uncached = capturer.int8 and split in UNCACHED_INT8
+        if uncached and stages:
+            raise ValueError(f"{split}: uncached scoring captures no stages")
         started = time.time()
         for i in pending:
             t0 = time.time()
@@ -151,7 +158,7 @@ def main():
                 count = 0
                 for p, (view, kwargs) in enumerate(passes(args.model, args.config, image)):
                     result = capturer.run_view(view, kwargs, texts, capture=bool(stages), score=SCORE[split],
-                                               verify=args.verify)
+                                               verify=0 if uncached else args.verify, cached=not uncached)
                     if SCORE[split]:
                         margins[cursor:cursor + len(texts), p] = result["margins"]
                     for s in stages:
@@ -166,10 +173,11 @@ def main():
                   f"{len(qindex)} q, {time.time() - t0:.0f}s, cached-vs-full max diff {capturer.max_abs_diff:.4f})",
                   flush=True)
         entry = {"rows": len(rows), "images": len(store.plan), "seconds_this_run": round(time.time() - started, 1),
-                 "verified_full_forwards": capturer.verified, "cached_vs_full_max_abs_diff": capturer.max_abs_diff}
+                 "verified_full_forwards": capturer.verified, "cached_vs_full_max_abs_diff": capturer.max_abs_diff,
+                 "path": "uncached" if uncached else "cached"}
         if earlier and SCORE[split] and args.limit is None:
             entry["readback_cross_check"] = cross_check(args.model, split, rows, store.load_margins(), capturer.tol,
-                                                         capturer.int8, capturer.max_abs_diff)
+                                                         capturer.int8 and not uncached, capturer.max_abs_diff)
             print(json.dumps({"cross_check": entry["readback_cross_check"]}), flush=True)
         log["splits"][split] = entry
         write_json(log_path, log)

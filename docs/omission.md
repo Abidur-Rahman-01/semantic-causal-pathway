@@ -54,9 +54,10 @@ Tests: `.venv/Scripts/python.exe -m unittest tests.test_omission`.
   forwards per split are compared with the cached margins (Table `checks_cached`).
 - **Read-back cross-check.** In each model's earlier configuration, every cached margin is compared with the
   uncached feature stores of the read-back study. fp16/bf16 must have ≥ 99.9% of items within tolerance. int8
-  must have decision agreement ≥ 99%, mean |Δ| ≤ 0.3 and |ΔAUROC| ≤ 0.2. Status "pass within noise" (†) means the
-  mean and AUROC criteria hold and every sign disagreement lies inside the run's own cached-vs-uncached int8
-  difference. Only Qwen2.5-VL-7B on DASH-B needed it; the spec's amendment log explains why.
+  must have decision agreement ≥ 99%, mean |Δ| ≤ 0.3 and |ΔAUROC| ≤ 0.2. For int8 models, DASH-B (one question per image)
+  is scored with uncached forwards in every configuration. The cached int8 path drifted from the uncached one there
+  by up to 2.25 in margin. That was diagnosed on 151 items as int8 numerics, not a capture error; see the spec's
+  amendment log.
 - **int8.** LLM.int8 picks outlier columns from the whole call's activations, so cached and uncached int8 forwards
   differ slightly. Every configuration of a model therefore uses the same cached path.
 

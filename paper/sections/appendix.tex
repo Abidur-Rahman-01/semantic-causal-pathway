@@ -28,7 +28,8 @@ previous uncached feature stores (Table~\ref{tab:checks-readback}).
 
 \begin{table}[h]
 \centering\small
-\caption{Cached margins of each model's earlier configuration against the earlier uncached feature stores.}
+\caption{Margins of each model's earlier configuration against the earlier uncached feature stores (cached path,
+except the int8 models on DASH-B).}
 \label{tab:checks-readback}
 \resizebox{\linewidth}{!}{\input{tables/checks_readback}}
 \end{table}
@@ -39,7 +40,8 @@ LLM.int8 splits each matrix multiplication into an fp16 part for outlier feature
 rest. The outlier columns are chosen from the activations of the whole call, so a prefix-cached forward (two calls)
 and an uncached forward (one call) differ slightly. On 150 development questions the mean $|\Delta|$ margin was
 about 0.2, with sign agreement $\ge 99.3\%$. We therefore (i) use the cached path for every configuration of a
-model, so comparisons within a model share one numerical path, and (ii) check int8 against the earlier stores by
+model on POPE, and one uncached forward per question on DASH-B (one question per image), so comparisons within a
+model share one numerical path, and (ii) check int8 against the earlier stores by
 decision agreement, mean difference and AUROC rather than per item (Section~\ref{sec:method}).
 
 To bound the effect of quantisation itself, we run Qwen2.5-VL-3B in int8 with the same settings as the 7B model
@@ -74,12 +76,14 @@ Amendments made on development evidence only:
   \item \textbf{InternVL configurations.} The HF processor tiles by default, so \texttt{base} is tiled and one
     tile is the intervention.
   \item \textbf{int8 cross-check} by decision agreement, mean difference and AUROC (Appendix~\ref{app:int8}).
-    Qwen2.5-VL-7B on DASH-B then met the mean and AUROC criteria but not decision agreement (98.2\% vs.\ 99\%).
-    Every one of its 47 disagreements has a reference margin $|m|<0.50$, below the run's own cached-vs-uncached
-    int8 difference (0.52); outside that band agreement is 100\%, as on POPE. DASH-B simply holds about five times
-    more near-threshold items (13\% vs.\ 2--3\%). We therefore added a ``pass within noise'' status
-    (pass$^\dagger$ in Table~\ref{tab:checks-readback}): the mean and AUROC criteria hold and every disagreement
-    lies inside the measured int8 noise. Every other check passes the original rule.
+  \item \textbf{int8 on DASH-B is scored without caching.} On DASH-B the cached int8 margins of both 7--8B models
+    missed the cross-check: decision agreement was 98.2\% for Qwen2.5-VL-7B and 98.1\% for InternVL3-8B, with mean
+    $|\Delta|$ 0.31 for InternVL3-8B. On 151 items (the 51 largest differences and 100 random ones), our own
+    uncached forward reproduced the earlier stores exactly ($|\Delta|=0$), and the cached margins were themselves
+    exactly reproducible. The gap is therefore the int8 numerics of the cached path, not a capture error. DASH-B has
+    one question per image, so caching saves nothing there. Every DASH-B margin of an int8 model, in every
+    configuration, is computed with one uncached forward and checked by the strict rule. POPE keeps the cached
+    path; there both models pass the original int8 rule.
   \item \textbf{Evaluation subsets.} \emph{Adversarial} keeps every RePOPE-kept question of that split. Positives
     repeat across POPE splits, so deduplicating within it would remove them all; \emph{all} is deduplicated.
 \end{enumerate}

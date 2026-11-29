@@ -164,3 +164,16 @@ repeated across POPE splits are scored once) with RePOPE labels; POPE labels are
   second status requires the mean and AUROC criteria and every disagreement inside the measured noise. It is
   flagged (†) in the checks table. The DASH-B store was complete when the old rule raised. Its check was recomputed
   with the new rule, and the probe_train split was run afterwards.
+- **2026-11-29, int8 DASH-B scored uncached (supersedes the previous item for DASH-B).** internvl/base/dashb
+  then failed the int8 check outright: mean |Δ| 0.313 > 0.3, agreement 98.1%, 51 items with |Δ| > 1.
+  Diagnosis (`outputs/omission/internvl/base/dashb_crosscheck_diagnosis.json`, 51 worst + 100 random items):
+  - our uncached forward equals the read-back reference exactly (max |Δ| 0.000);
+  - the processor inputs are identical;
+  - the stored cached margins rerun exactly (max |Δ| 0.000);
+  - cached vs uncached int8 differ by up to 2.25 (mean 1.28 on the 51, 0.33 on the random 100).
+  So the gap is the cached path's int8 numerics, not a capture bug. DASH-B has one question per image and no
+  stage capture, so caching saves nothing there. Every DASH-B margin of an int8 model (Qwen2.5-VL-7B, InternVL3-8B,
+  and the Qwen2.5-VL-3B int8 control) now comes from an uncached forward, in every configuration
+  (`om_run.UNCACHED_INT8`). The cross-check is then the strict fp rule. The cached stores are kept as
+  `<config>/dashb_cached` and are not used. POPE dev/test keep the cached path (several questions per image). There
+  both int8 models pass the original rule.

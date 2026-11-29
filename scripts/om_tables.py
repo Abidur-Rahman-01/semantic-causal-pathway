@@ -226,7 +226,8 @@ def table_checks():
                     continue
                 cross.append(f"{NAMES[m]} & {split} & {x['rows']} & {100 * x['share_within_tolerance']:.2f} ({x['tolerance']:g}) & "
                              f"{100 * x['decision_agreement']:.2f} & {x['mean_abs_diff']:.3f} & "
-                             f"{x['auroc_reference']:.2f} / {x['auroc_cached']:.2f} & {STATUS[x.get('status', 'pass')]} \\\\")
+                             f"{x['auroc_reference']:.2f} / {x['auroc_cached']:.2f} & {STATUS[x.get('status', 'pass')]}"
+                             f"{' (uncached)' if s.get('path') == 'uncached' else ''} \\\\")
     if verify:
         write("checks_cached", [r"\begin{tabular}{llrrr}", r"\toprule",
                                 r"Model & Config & Passes & Full forwards checked & Max $|\Delta$margin$|$ \\", r"\midrule",

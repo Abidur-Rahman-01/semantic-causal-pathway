@@ -122,10 +122,27 @@ class Capturer:
     # -- one view ----------------------------------------------------------------------------
     @torch.inference_mode()
     def run_view(self, image, kwargs: dict, texts: list[str], capture: bool, score: bool = True,
-                 verify: int = 0) -> dict:
+                 verify: int = 0, cached: bool = True) -> dict:
         """Margins for ``texts`` on one view (none if not ``score``) and, if ``capture``, stage tokens.
-        ``texts`` must be non-empty: the first text builds the prefix."""
+        ``texts`` must be non-empty: the first text builds the prefix.
+
+        ``cached=False`` scores every text with one uncached full forward (margins only), the numerical
+        path of the read-back stores; used for int8 models where no prefix is shared (DASH-B)."""
         from transformers import DynamicCache
+        if not cached:
+            if capture:
+                raise ValueError("Uncached scoring captures no stage tokens")
+            margins = []
+            n_image = None
+            for text in (texts if score else []):
+                batch = self.build(image, text, kwargs)
+                ids = batch["input_ids"][0]
+                n_image = int((ids == self.image_token).sum())
+                if n_image == 0:
+                    raise ValueError("No image tokens in the prompt")
+                logits = self.model(**batch, use_cache=False, logits_to_keep=1).logits[0, -1]
+                margins.append(margin_of(logits, self.backend.yes_ids, self.backend.no_ids))
+            return {"margins": margins, "tokens": {}, "n_image_tokens": n_image or 0}
         first = self.build(image, texts[0], kwargs)
         ids = first["input_ids"]
         image_positions = (ids[0] == self.image_token).nonzero().flatten()
