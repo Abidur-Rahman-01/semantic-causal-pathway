@@ -5,9 +5,10 @@ vector per category. Pooling is a temperature log-mean-exp, tau * log mean_p exp
 moves from mean pooling (tau -> inf, ``tau=None``) to max pooling (tau -> 0).
 
 Training is full-batch L-BFGS on mean binary cross-entropy over the labelled (image, category) pairs
-plus l2 * ||W||^2 (biases unpenalised). Tokens stay in (pinned) CPU memory and are streamed to the
-device in image chunks, so the stage size is bounded by RAM, not GPU memory; features keep their
-full dimensionality (no PCA), so the probe is not weakened to save compute.
+plus l2 * ||W||^2 (biases unpenalised). Tokens stay fp16, on the GPU when they fit or in pinned CPU
+memory streamed in image chunks; they are widened to fp32 in row blocks and the gradient w.r.t. W is
+formed explicitly (see ``MILProbe.fit``), so memory is the fp16 store plus one block. Features keep
+their full dimensionality (no PCA), so the probe is not weakened to save compute.
 """
 from __future__ import annotations
 
@@ -42,9 +43,10 @@ class TokenSet:
             start = stop
 
     def chunk(self, i: int, device):
+        """Tokens of chunk i as stored (fp16; callers widen to fp32 in row blocks, see ``project``)."""
         a, b = self.chunks[i]
         lo, hi = int(self.offsets[a]), int(self.offsets[b])
-        x = self.tokens[lo:hi].to(device, non_blocking=True).float()
+        x = self.tokens[lo:hi].to(device, non_blocking=True)
         segment = torch.from_numpy(np.repeat(np.arange(b - a), np.diff(self.offsets[a:b + 1]))).to(device)
         return a, b, x, segment
 
@@ -52,12 +54,33 @@ class TokenSet:
         total, square, n = None, None, 0
         for i in range(len(self.chunks)):
             _, _, x, _ = self.chunk(i, device)
-            s, q = x.sum(0, dtype=torch.float64), (x.double() ** 2).sum(0)
-            total, square = (s, q) if total is None else (total + s, square + q)
+            for lo in range(0, len(x), BLOCK):
+                block = x[lo:lo + BLOCK].double()
+                s, q = block.sum(0), (block ** 2).sum(0)
+                total, square = (s, q) if total is None else (total + s, square + q)
             n += len(x)
         mean = total / n
         std = (square / n - mean ** 2).clamp_min(0).sqrt()
         return mean.float(), std.float().clamp_min(1e-6)
+
+
+BLOCK = 65_536  # rows widened to fp32 at a time; bounds the temporary to BLOCK * D * 4 bytes
+
+
+def project(x: torch.Tensor, mean: torch.Tensor, std: torch.Tensor, Wt: torch.Tensor) -> torch.Tensor:
+    """((x - mean) / std) @ Wt in fp32 for fp16 rows x [T, D], widened BLOCK rows at a time."""
+    out = torch.empty(x.shape[0], Wt.shape[1], device=x.device)
+    for lo in range(0, x.shape[0], BLOCK):
+        out[lo:lo + BLOCK] = ((x[lo:lo + BLOCK].float() - mean) / std) @ Wt
+    return out
+
+
+def project_grad(x: torch.Tensor, mean: torch.Tensor, std: torch.Tensor, G: torch.Tensor) -> torch.Tensor:
+    """G.T @ ((x - mean) / std) in fp32, [C, D]: the gradient of ``project`` w.r.t. Wt.T given dL/dS = G."""
+    out = torch.zeros(G.shape[1], x.shape[1], device=x.device)
+    for lo in range(0, x.shape[0], BLOCK):
+        out += G[lo:lo + BLOCK].T @ ((x[lo:lo + BLOCK].float() - mean) / std)
+    return out
 
 
 def pool(scores: torch.Tensor, segment: torch.Tensor, n: int, tau) -> torch.Tensor:
@@ -99,21 +122,36 @@ class MILProbe:
                                       history_size=20, line_search_fn="strong_wolfe")
 
         def closure():
+            # Exact gradient without autograd through the tokens: S = Z W^T is formed under no_grad,
+            # autograd runs only from S (T x C) to the loss, and dL/dW = (dL/dS)^T Z is accumulated block
+            # by block. No fp32 copy of a chunk is kept alive, so memory stays at the fp16 store plus
+            # BLOCK x D floats.
             optimizer.zero_grad()
+            grad_W = torch.zeros_like(W)
             total = 0.0
             for i in range(len(data.chunks)):
                 rows, local_image, local_cat = pairs[i]
                 if len(rows) == 0:
                     continue
                 a, z, x, segment = data.chunk(i, device)
-                logits = pool(((x - self.mean) / self.std) @ W.T, segment, z - a, self.tau)[local_image, local_cat]
+                with torch.no_grad():
+                    S = project(x, self.mean, self.std, W.detach().T)
+                S.requires_grad_(True)
+                logits = pool(S, segment, z - a, self.tau)[local_image, local_cat]
                 loss = torch.nn.functional.binary_cross_entropy_with_logits(
                     logits + b[local_cat], target[rows], reduction="sum") / n_pairs
                 loss.backward()
+                with torch.no_grad():
+                    grad_W += project_grad(x, self.mean, self.std, S.grad)
                 total += float(loss)
-            penalty = self.l2 * (W * W).sum()
-            penalty.backward()
-            return torch.tensor(total + float(penalty))
+                del S, logits, loss, x
+            with torch.no_grad():
+                grad_W += 2 * self.l2 * W
+                W.grad = grad_W
+                if b.grad is None:
+                    b.grad = torch.zeros_like(b)
+                total += float(self.l2 * (W * W).sum())
+            return torch.tensor(total)
 
         optimizer.step(closure)
         self.W, self.b = W.detach(), b.detach()
@@ -125,7 +163,7 @@ class MILProbe:
         out = np.zeros((data.n_images, self.C))
         for i in range(len(data.chunks)):
             a, z, x, segment = data.chunk(i, self.W.device)
-            out[a:z] = (pool(((x - self.mean) / self.std) @ self.W.T, segment, z - a, self.tau) + self.b).cpu().numpy()
+            out[a:z] = (pool(project(x, self.mean, self.std, self.W.T), segment, z - a, self.tau) + self.b).cpu().numpy()
         return out
 
     def decision(self, data: TokenSet, image, category) -> np.ndarray:

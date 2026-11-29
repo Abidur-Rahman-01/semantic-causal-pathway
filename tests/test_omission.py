@@ -177,6 +177,51 @@ class ProbeTest(unittest.TestCase):
         self.assertGreater(results[0.25], 0.9)
         self.assertGreater(results[0.25], results[None])
 
+    def test_explicit_gradient_matches_autograd(self):
+        """The memory-light fit equals plain autograd through the standardised tokens (blocks exercised)."""
+        import torch
+        from fcct import om_probe
+        from fcct.om_probe import MILProbe, TokenSet, pool
+        rng = np.random.default_rng(2)
+        n_img, dim, n_cat = 40, 6, 3
+        counts = rng.integers(3, 9, size=n_img)
+        offsets = np.concatenate([[0], np.cumsum(counts)])
+        tokens = (rng.normal(size=(offsets[-1], dim)) * 2 + 0.5).astype(np.float16)
+        image, category = np.repeat(np.arange(n_img), n_cat), np.tile(np.arange(n_cat), n_img)
+        y = rng.random(len(image)) < 0.4
+        old_block, old_device = om_probe.BLOCK, om_probe._device
+        om_probe.BLOCK = 7
+        om_probe._device = lambda: torch.device("cpu")  # same device as the reference: compare the maths only
+        try:
+            for tau in (None, 0.25):
+                data = TokenSet(tokens, offsets, chunk_tokens=50)
+                mean, std = data.moments(torch.device("cpu"))
+                ref_x = torch.as_tensor(tokens.astype(np.float64)).float()
+                np.testing.assert_allclose(mean.numpy(), ref_x.mean(0).numpy(), rtol=1e-5, atol=1e-5)
+                np.testing.assert_allclose(std.numpy(), ref_x.std(0, unbiased=False).numpy(), rtol=1e-4, atol=1e-5)
+                probe = MILProbe(n_cat, tau, 1e-2).fit(data, image, category, y, max_iter=8)
+                # reference: same objective, autograd through the whole standardised matrix, one chunk
+                W = torch.zeros(n_cat, dim, requires_grad=True)
+                b = torch.zeros(n_cat, requires_grad=True)
+                z = (ref_x - mean.cpu()) / std.cpu()
+                segment = torch.as_tensor(np.repeat(np.arange(n_img), counts))
+                target = torch.as_tensor(y, dtype=torch.float32)
+                opt = torch.optim.LBFGS([W, b], lr=1.0, max_iter=8, tolerance_grad=1e-6, tolerance_change=1e-9,
+                                        history_size=20, line_search_fn="strong_wolfe")
+
+                def closure():
+                    opt.zero_grad()
+                    logits = pool(z @ W.T, segment, n_img, tau)[torch.as_tensor(image), torch.as_tensor(category)]
+                    loss = torch.nn.functional.binary_cross_entropy_with_logits(
+                        logits + b[torch.as_tensor(category)], target, reduction="mean") + 1e-2 * (W * W).sum()
+                    loss.backward()
+                    return loss
+                opt.step(closure)
+                np.testing.assert_allclose(probe.W.cpu().numpy(), W.detach().numpy(), rtol=1e-4, atol=1e-5)
+                np.testing.assert_allclose(probe.b.cpu().numpy(), b.detach().numpy(), rtol=1e-4, atol=1e-5)
+        finally:
+            om_probe.BLOCK, om_probe._device = old_block, old_device
+
     def test_tokenset_rejects_empty_images(self):
         from fcct.om_probe import TokenSet
         with self.assertRaises(ValueError):
