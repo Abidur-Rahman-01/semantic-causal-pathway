@@ -222,6 +222,18 @@ class ProbeTest(unittest.TestCase):
         finally:
             om_probe.BLOCK, om_probe._device = old_block, old_device
 
+    def test_tokenset_saturates_fp16_inf_and_rejects_nan(self):
+        from fcct.om_probe import FP16_MAX, TokenSet
+        tokens = np.ones((5, 3), dtype=np.float16)
+        tokens[1, 2], tokens[4, 0] = np.inf, -np.inf
+        data = TokenSet(tokens, np.array([0, 2, 5]))
+        self.assertEqual(data.n_saturated, 2)
+        self.assertEqual(float(data.tokens[1, 2]), FP16_MAX)
+        self.assertEqual(float(data.tokens[4, 0]), -FP16_MAX)
+        tokens[0, 0] = np.nan
+        with self.assertRaises(ValueError):
+            TokenSet(tokens, np.array([0, 2, 5]))
+
     def test_tokenset_rejects_empty_images(self):
         from fcct.om_probe import TokenSet
         with self.assertRaises(ValueError):

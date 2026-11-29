@@ -109,6 +109,9 @@ def main():
         test = TokenSet(*stores["test"].load_stage(stage), chunk_tokens=args.chunk_tokens)
         print(f"[{args.model}/{args.config}] {stage}: train tokens {tuple(train.tokens.shape)} "
               f"({'gpu' if train.tokens.is_cuda else 'pinned cpu'}), load {time.time() - t0:.0f}s", flush=True)
+        saturated = {"probe_train": train.n_saturated, "dev": dev.n_saturated, "test": test.n_saturated}
+        if any(saturated.values()):
+            print(f"[{args.model}/{args.config}] {stage}: fp16 inf saturated to +-65504: {saturated}", flush=True)
         for supervision in todo:
             t1 = time.time()
             print(f" {stage} / {supervision}", flush=True)
@@ -119,7 +122,8 @@ def main():
                      dev_ids=np.array([r["sample_id"] for r in rows["dev"]]),
                      test_ids=np.array([r["sample_id"] for r in rows["test"]]))
             selection.update({"stage": stage, "supervision": supervision, "train_pairs": int(len(train_pairs[supervision][2])),
-                              "seconds": round(time.time() - t1, 1), "taus": list(taus), "l2s": list(l2s)})
+                              "seconds": round(time.time() - t1, 1), "taus": list(taus), "l2s": list(l2s),
+                              "fp16_saturated": saturated})
             write_json(out / f"{stage}_{supervision}.json", selection)
             print(f" {stage} / {supervision}: dev AUROC {selection['dev_auroc']:.2f} (tau={selection['tau']}, "
                   f"l2={selection['l2']}), {selection['seconds']:.0f}s", flush=True)

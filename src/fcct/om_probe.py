@@ -20,6 +20,27 @@ def _device():
     return torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 
+FP16_MAX = float(np.finfo(np.float16).max)
+
+
+def saturate_inf(tokens: np.ndarray, rows: int = 100_000) -> int:
+    """Replace +-inf by +-FP16_MAX in place (a saturating fp16 cast) and return how many were replaced.
+
+    Stages are stored in fp16. Qwen2.5-VL's merger input carries outlier channels near the fp16 limit (|x| up to
+    ~6.5e4), so a bf16 value can overflow to inf when stored. NaN is never expected and raises.
+    """
+    count = 0
+    for lo in range(0, len(tokens), rows):
+        block = tokens[lo:lo + rows]
+        if np.isnan(block).any():
+            raise ValueError("Token store contains NaN")
+        inf = np.isinf(block)
+        if inf.any():
+            count += int(inf.sum())
+            np.clip(block, -FP16_MAX, FP16_MAX, out=block)
+    return count
+
+
 class TokenSet:
     """Ragged tokens [sum_n, D] with offsets [n_images + 1], chunked by images for streaming."""
 
@@ -27,7 +48,9 @@ class TokenSet:
                  resident_bytes: int = 0):
         """``resident_bytes``: keep the tokens on the GPU if they are at most this large (0 = never);
         otherwise they stay in pinned CPU memory and stream per chunk."""
-        self.tokens = torch.from_numpy(np.ascontiguousarray(tokens, dtype=np.float16))
+        tokens = np.ascontiguousarray(tokens, dtype=np.float16)
+        self.n_saturated = saturate_inf(tokens)
+        self.tokens = torch.from_numpy(tokens)
         if torch.cuda.is_available():
             nbytes = self.tokens.numel() * 2
             self.tokens = self.tokens.cuda() if 0 < nbytes <= resident_bytes else self.tokens.pin_memory()
