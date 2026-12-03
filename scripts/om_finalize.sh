@@ -32,4 +32,5 @@ done
 step "caption metrics"; $PY -u scripts/om_captions_eval.py > $L/captions_eval.log 2>&1
 step "report";  $PY -u scripts/om_report.py > $L/report.log 2>&1
 step "tables";  $PY -u scripts/om_tables.py > $L/tables.log 2>&1
+step "figures to paper"; mkdir -p paper/figures && cp outputs/omission/figures/*.png paper/figures/
 echo "FINALIZE_COMPLETE $(date '+%F %T')"

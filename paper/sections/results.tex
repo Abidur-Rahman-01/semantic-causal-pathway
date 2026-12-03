@@ -1,0 +1,187 @@
+\section{Results}
+\label{sec:results}
+All numbers are on the POPE test images with RePOPE labels (\emph{all} = 4{,}779 unique questions) unless marked
+DASH-B. Brackets are 95\% image-clustered bootstrap CIs. Every number in this section is generated from the saved
+results (\texttt{scripts/om\_tables.py}).
+
+\subsection{R1: no stage holds evidence that the answer loses}
+\label{sec:r1}
+Figure~\ref{fig:stages} and Table~\ref{tab:r1} compare each stage's probe with the answer's own margin. In
+\res{all}{nNoLoss} of \res{all}{nModels} models no stage meets the pre-registered criterion, so the verdict is
+\textsc{no detectable downstream loss}. Under matched supervision every token stage ranks presence \emph{worse}
+than the answer: the encoder output E trails it by \res{llava}{EDelta}~\res{llava}{EDeltaCI} AUROC points in
+LLaVA-1.5, \res{qwen}{EDelta}~\res{qwen}{EDeltaCI} in Qwen2.5-VL-3B, \res{qwen7b}{EDelta}~\res{qwen7b}{EDeltaCI}
+in Qwen2.5-VL-7B and \res{internvl}{EDelta}~\res{internvl}{EDeltaCI} in InternVL3-8B. Projector and LLM
+image-token stages are no better. Even with all 80 COCO labels as supervision, an upper estimate of what a linear
+reader can extract, the best token stage only reaches parity
+(LLaVA-1.5: \res{llava}{bestStage}, \res{llava}{bestStageDelta}~\res{llava}{bestStageDeltaCI};
+Qwen2.5-VL-3B: \res{qwen}{bestStage}, \res{qwen}{bestStageDelta}~\res{qwen}{bestStageDeltaCI};
+Qwen2.5-VL-7B: \res{qwen7b}{bestStage}, \res{qwen7b}{bestStageDelta}~\res{qwen7b}{bestStageDeltaCI};
+InternVL3-8B: \res{internvl}{bestStage}, \res{internvl}{bestStageDelta}~\res{internvl}{bestStageDeltaCI}).
+The last-token probe Q, which sees exactly what the answer head sees, ties with the answer
+(LLaVA-1.5 \res{llava}{QDelta}, Qwen2.5-VL-3B \res{qwen}{QDelta}, Qwen2.5-VL-7B \res{qwen7b}{QDelta}, InternVL3-8B
+\res{internvl}{QDelta}). Read together: whatever presence evidence a linear reader can find anywhere in the model
+is already in the answer's ranking.
+
+The small-object criterion gives the one exception to perfect transmission, and it sits at the very end. For
+Qwen2.5-VL-7B, at the answer's false-positive rate, Q recalls \res{qwen7b}{QSmall}~\res{qwen7b}{QSmallCI} points
+more of the smallest fifth of present objects than the answer does: a small amount of small-object evidence reaches
+the last prompt token and is lost in the final read-out. No token stage beats the answer on small objects in any
+model; the encoder is \res{qwen7b}{ESmall}~\res{qwen7b}{ESmallCI} points \emph{below} it for Qwen2.5-VL-7B.
+Re-fitting every probe whose selected $\lambda$ lay at the edge of the grid with two more decades of $\lambda$ leaves
+each verdict unchanged (Appendix~\ref{app:sensitivity}).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{stage_deltas}
+\caption{Stage AUROC minus answer AUROC (RePOPE, all unique questions; bars: 95\% CI). Below zero, the stage
+ranks presence worse than the answer. Token stages use matched supervision (Table~\ref{tab:r1} adds the 80-label probes).}
+\label{fig:stages}
+\end{figure}
+
+\subsection{R2: misses follow the number of visual tokens on the object}
+\label{sec:r2}
+The probability that a model misses a RePOPE-confirmed object falls with its token coverage $k$ in every
+configuration (\res{all}{nLawHolds} of \res{all}{nLaw}; Figure~\ref{fig:law}, Table~\ref{tab:r2}). In
+Qwen2.5-VL-3B \texttt{base}, objects with one to four tokens are missed about half the time and objects with more
+than 64 tokens about 1\% of the time. Two properties make $k$ more than a proxy for size.
+
+\emph{It transfers across tokenisers.} Fitted on the four models' default configurations, a single curve
+(slope~$\uniSlope$) is not rejected against model-specific curves ($\chi^2=\uniChi$, df~\uniDf, $p=\uniP$); the
+same test on relative object area gives $\chi^2=\uniAreaChi$. Counting tokens, rather than pixels, brings models
+with fixed, native-resolution and tiled front-ends onto one curve.
+
+\emph{It predicts interventions in the harmful direction.} From the \texttt{base} fit alone, halving Qwen's
+resolution should raise the miss rate to \res{qwen}{pred@half}\% (observed \res{qwen}{obs@half}\%) for the 3B
+model and to \res{qwen7b}{pred@half}\% (observed \res{qwen7b}{obs@half}\%) for the 7B model. Removing LLaVA-1.5's
+centre crop is predicted at \res{llava}{pred@pad}\% (observed \res{llava}{obs@pad}\%). Doubling resolution, in
+contrast, helps less than coverage predicts (Qwen2.5-VL-3B: predicted \res{qwen}{pred@high}\%, observed
+\res{qwen}{obs@high}\%; 7B: \res{qwen7b}{pred@high}\%, observed \res{qwen7b}{obs@high}\%). Beyond the native
+scale, an extra token on an object is worth less: the curve is flatter at $\times2$ (slope \res{qwen}{slope@high}
+vs.\ \res{qwen}{slope@base} for the 3B model). Coverage is necessary for recall, but upsampling does not supply
+detail the image lacks.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{coverage_law}
+\caption{Miss rate of RePOPE-confirmed objects against token coverage, per configuration (points: binned rates;
+lines: logistic fits on $\log_2(1+k)$).}
+\label{fig:law}
+\end{figure}
+
+\subsection{R3: resolution changes omission causally, and so does the crop}
+\label{sec:r3}
+Within a model, only the image-to-token configuration changes (Table~\ref{tab:r3}). Taking tokens away is the
+clearest causal test: at half resolution, recall of the two smallest area fifths drops by
+\res{qwen}{recall@half}~\res{qwen}{recall@halfCI} points for Qwen2.5-VL-3B and by
+\res{qwen7b}{recall@half}~\res{qwen7b}{recall@halfCI} for the 7B model, while the false-positive rate does not
+move (\res{qwen}{fpr@half}~\res{qwen}{fpr@halfCI} and \res{qwen7b}{fpr@half}~\res{qwen7b}{fpr@halfCI} points). InternVL3-8B with one tile instead of its default tiling
+changes small-object recall by \res{internvl}{recall@low}~\res{internvl}{recall@lowCI}.
+Adding tokens repairs omissions, but at a price that the pre-registered rule makes visible. LLaVA-1.5 with
+$2{\times}2$ tiles recovers \res{llava}{recall@tiles}~\res{llava}{recall@tilesCI} points of small-object recall
+and is the only intervention that passes R3, but it also raises the false-positive rate by
+\res{llava}{fpr@tiles}~\res{llava}{fpr@tilesCI} points and lowers DASH-B AUROC by
+\res{llava}{aurocDashb@tiles}. Qwen at $\times 2$ gains \res{qwen}{recall@high}~\res{qwen}{recall@highCI} (3B) and
+\res{qwen7b}{recall@high}~\res{qwen7b}{recall@highCI} (7B), short of the 5-point bar, and loses DASH-B AUROC
+(\res{qwen}{aurocDashb@high} and \res{qwen7b}{aurocDashb@high}). Padding LLaVA-1.5's image instead of
+centre-cropping it costs nothing on false positives (\res{llava}{fpr@pad}) and recovers
+\res{llava}{recall@pad}~\res{llava}{recall@padCI} points.
+
+\subsection{R4: most omissions are never encoded}
+\label{sec:r4}
+Table~\ref{tab:r4} classifies every miss of a RePOPE-confirmed object in the default configuration. In
+LLaVA-1.5, \res{llava}{outofview}\% of the \res{llava}{misses} misses are objects the HF centre crop removes from
+the input; the original LLaVA-1.5 preprocessing would have kept them. Of the remaining classes, \emph{not encoded}
+(the encoder probe is below its threshold at the answer's false-positive rate) dominates in every model:
+\res{llava}{notencoded}\% in LLaVA-1.5, \res{qwen}{notencoded}\% in Qwen2.5-VL-3B, \res{qwen7b}{notencoded}\% in
+Qwen2.5-VL-7B and \res{internvl}{notencoded}\% in InternVL3-8B. The \emph{lost downstream} share
+(\res{llava}{lostdownstream}\%, \res{qwen}{lostdownstream}\%, \res{qwen7b}{lostdownstream}\%,
+\res{internvl}{lostdownstream}\%) is an upper bound on what a perfect language model could recover from the
+encoder's tokens. It is not evidence that the language model discards information: these are misses where the
+probe fires and the answer does not, while over all questions the probe ranks presence no better than the
+answer (R1).
+
+\subsection{Generation: the law carries over to captions}
+\label{sec:captions}
+Greedy captions show the same dependence (Table~\ref{tab:captions}): an annotated object is less likely to be named
+the more tokens it covers, with slope \res{llava}{capSlope} for LLaVA-1.5, \res{qwen}{capSlope} for
+Qwen2.5-VL-3B, \res{qwen7b}{capSlope} for Qwen2.5-VL-7B and \res{internvl}{capSlope} for InternVL3-8B. The richer
+configuration changes object recall by \res{llava}{capRecall}~\res{llava}{capRecallCI} (LLaVA-1.5, pad),
+\res{qwen}{capRecall}~\res{qwen}{capRecallCI} (Qwen2.5-VL-3B, $\times2$),
+\res{qwen7b}{capRecall}~\res{qwen7b}{capRecallCI} (Qwen2.5-VL-7B, $\times2$) and
+\res{internvl}{capRecall}~\res{internvl}{capRecallCI} (InternVL3-8B, tiled vs.\ one tile), and CHAIR$_i$ by
+\res{llava}{capChairI}, \res{qwen}{capChairI}, \res{qwen7b}{capChairI} and \res{internvl}{capChairI}.
+
+\subsection{R5: the answer's own uncertainty does not find the fixable questions}
+\label{sec:r5}
+EBR escalates the questions whose cheap margin lies near the threshold. It works for \res{all}{nEbrWorks} of
+\res{all}{nModels} models, so we do not claim the method (Table~\ref{tab:r5}). On RePOPE it changes AUROC by
+\res{llava}{ebr@repope}~\res{llava}{ebr@repopeCI} (LLaVA-1.5), \res{qwen}{ebr@repope}~\res{qwen}{ebr@repopeCI}
+(Qwen2.5-VL-3B), \res{qwen7b}{ebr@repope}~\res{qwen7b}{ebr@repopeCI} (Qwen2.5-VL-7B) and
+\res{internvl}{ebr@repope}~\res{internvl}{ebr@repopeCI} (InternVL3-8B), against
+\res{llava}{rich@repope}, \res{qwen}{rich@repope}, \res{qwen7b}{rich@repope} and \res{internvl}{rich@repope} for
+always using the rich configuration at several times the visual-token cost. On DASH-B the rich configuration itself does
+not help (LLaVA-1.5 \res{llava}{rich@dashb}, Qwen2.5-VL-3B \res{qwen}{rich@dashb}, Qwen2.5-VL-7B
+\res{qwen7b}{rich@dashb}), so there is little for EBR to keep.
+
+The flip diagnostic (Table~\ref{tab:flips}) shows why. In every model and benchmark, the share of the rich
+configuration's repaired misses that fall inside the band is matched by a similar share of its new false
+``yes'' answers, and the new false ``yes'' answers are often more numerous. Near the threshold, the cheap margin
+does not separate a missed small object from an absent one that more resolution will hallucinate, so escalating on
+uncertainty buys both. A useful escalation signal probably has to come from outside the answer's own margin.
+
+\begin{table}[t]
+\centering\small
+\caption{R1. Stage probes against the answer (RePOPE). $\Delta$: stage minus answer AUROC, all unique questions and
+the adversarial split; $\Delta$ Q1 recall: recall of the smallest area fifth at the answer's false-positive rate.
+Bold would mark a stage that meets R1; none does.}
+\label{tab:r1}
+\resizebox{\linewidth}{!}{\input{tables/r1_stages}}
+\end{table}
+
+\begin{table}[t]
+\centering\small
+\caption{R2. Coverage law per configuration: miss rate, slope of $\log_2(1+k)$ with CI, log-likelihood gain over
+the area law, and the miss rate predicted from the earlier configuration's fit against the observed rate.}
+\label{tab:r2}
+\resizebox{\linewidth}{!}{\input{tables/r2_law}}
+\end{table}
+
+\begin{table}[t]
+\centering\small
+\caption{R3. Interventions against each model's default configuration. Recall of the two smallest area fifths and
+false-positive rate at margin $>0$ (points); AUROC differences on RePOPE and DASH-B. Bold: repairs omissions under R3.}
+\label{tab:r3}
+\resizebox{\linewidth}{!}{\input{tables/r3_resolution}}
+\end{table}
+
+\begin{table}[t]
+\centering\small
+\caption{R4. Taxonomy of the default configuration's misses of RePOPE-confirmed objects (share, 95\% CI).}
+\label{tab:r4}
+\input{tables/r4_taxonomy}
+\end{table}
+
+\begin{table}[t]
+\centering\small
+\caption{Captions (500 POPE images, greedy). CHAIR and object recall per configuration, slope of the omission law
+on $\log_2(1+k)$, and the change from the cheaper to the richer configuration.}
+\label{tab:captions}
+\IfFileExists{tables/captions.tex}{\resizebox{\linewidth}{!}{\input{tables/captions}}}{\emph{pending}}
+\end{table}
+
+\begin{table}[t]
+\centering\small
+\caption{R5. EBR at a budget of $1.5\times$ the cheap configuration's visual tokens (selected on development
+data; test cost shown). EBR $-$ random: against escalating the same share of questions at random.}
+\label{tab:r5}
+\resizebox{\linewidth}{!}{\input{tables/r5_ebr}}
+\end{table}
+
+\begin{table}[t]
+\centering\small
+\caption{Post-hoc flip diagnostic: items whose decision the rich configuration flips, and the share of them
+inside EBR's escalation band.}
+\label{tab:flips}
+\resizebox{\linewidth}{!}{\input{tables/r5_flips}}
+\end{table}

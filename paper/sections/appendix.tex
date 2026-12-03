@@ -34,6 +34,22 @@ except the int8 models on DASH-B).}
 \resizebox{\linewidth}{!}{\input{tables/checks_readback}}
 \end{table}
 
+\section{Sensitivity of R1 to the probe's L2 grid}
+\label{app:sensitivity}
+Several probes selected the smallest $\lambda$ of the pre-registered grid. An under-regularised edge could mean
+that a weaker penalty would read more evidence, which would bias R1 toward ``no loss''. For every such probe we
+refit with the grid extended by two decades ($\lambda\in\{10^{-2},\dots,10^{-6}\}$, warm-started along the path),
+select again on development AUROC, and rerun R1 (Table~\ref{tab:sensitivity}). The pre-registered grid stays
+primary; this analysis is descriptive.
+
+\begin{table}[h]
+\centering\small
+\caption{R1 under the extended L2 grid. Selection changed: probes whose development-selected $(\tau,\lambda)$
+moved; max $|\Delta$AUROC$|$: largest change in any stage's test AUROC.}
+\label{tab:sensitivity}
+\IfFileExists{tables/sensitivity.tex}{\resizebox{\linewidth}{!}{\input{tables/sensitivity}}}{\emph{pending}}
+\end{table}
+
 \section{int8 numerics and the quantisation control}
 \label{app:int8}
 LLM.int8 splits each matrix multiplication into an fp16 part for outlier feature columns and an int8 part for the

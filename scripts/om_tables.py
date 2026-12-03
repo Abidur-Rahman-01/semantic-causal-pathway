@@ -8,6 +8,7 @@ universality.json; writes paper/tables/*.tex (booktabs). A table whose inputs ar
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -238,6 +239,107 @@ def table_checks():
                                   r"\midrule", *cross, r"\bottomrule", r"\end{tabular}"])
 
 
+def table_sensitivity(A):
+    """R1 under the extended L2 grid (analysis_l2ext.json) against the pre-registered grid."""
+    lines = [r"\begin{tabular}{lllrl}", r"\toprule",
+             r"Model & Selection changed & New $\lambda$ & Max $|\Delta$AUROC$|$ change & R1 verdict (primary / extended) \\",
+             r"\midrule"]
+    any_row = False
+    for m, a in A.items():
+        s = load(OUT / m / "analysis_l2ext.json")
+        if s is None:
+            continue
+        primary, ext = a["R1"], s["R1"]
+        missing = set(primary["probe_selection"]) - set(ext["probe_selection"])
+        if missing:  # an older, partial sensitivity run: never report it as complete
+            print(f"sensitivity: {m} skipped, analysis_l2ext.json lacks {sorted(missing)}", flush=True)
+            continue
+        any_row = True
+        changed = [k for k in primary["probe_selection"] if ext["probe_selection"].get(k) != primary["probe_selection"][k]]
+        new_l2 = ", ".join(f"{k.replace('_', ' ')}: {ext['probe_selection'][k]['l2']:g}" for k in changed) or "--"
+        diff = max((abs(ext["stages"][k]["all"]["auroc"] - primary["stages"][k]["all"]["auroc"])
+                    for k in primary["stages"] if k in ext["stages"]), default=0.0)
+        verdict = lambda v: r"\textsc{no loss}" if v.startswith("NO") else v.replace("DOWNSTREAM LOSS after", "loss after").replace("_", " ")
+        lines.append(f"{NAMES[m]} & {len(changed)} & {new_l2} & {diff:.2f} & {verdict(primary['verdict'])} / {verdict(ext['verdict'])} \\\\")
+    if any_row:
+        write("sensitivity", lines + [r"\bottomrule", r"\end{tabular}"])
+
+
+def table_macros(A, C, I):
+    """Numbers quoted in the prose, as \\res{model}{key} (a missing key prints ?? in the PDF, never a stale value)."""
+    defs = []
+
+    def put(m, key, value):
+        value = str(value)
+        if re.fullmatch(r"[\[\]\d\s,.+-]+", value):  # numbers: typeset minus, not a hyphen
+            value = value.replace("-", "$-$")
+        defs.append(f"\\expandafter\\def\\csname res@{m}@{key}\\endcsname{{{value}}}")
+
+    def put_ci(m, key, s, d=1, scale=1.0):
+        put(m, key, f"{scale * s['estimate']:+.{d}f}")
+        put(m, key + "CI", f"[{scale * s['lo']:+.{d}f}, {scale * s['hi']:+.{d}f}]")
+
+    no_loss, ebr_works, law_holds, law_total = 0, 0, 0, 0
+    for m, a in A.items():
+        r1 = a["R1"]
+        put(m, "name", NAMES[m])
+        put(m, "outAll", f"{r1['output']['all']:.1f}")
+        no_loss += r1["verdict"].startswith("NO")
+        token_stages = {k: v for k, v in r1["stages"].items() if k != "Q"}
+        best = max(token_stages, key=lambda k: token_stages[k]["all"]["delta_vs_output"]["estimate"])
+        put(m, "bestStage", best.split("_")[0] + (" (80-label)" if best.endswith("full") else ""))
+        put_ci(m, "bestStageDelta", token_stages[best]["all"]["delta_vs_output"], 2)
+        put_ci(m, "EDelta", r1["stages"]["E_matched"]["all"]["delta_vs_output"], 2)
+        put_ci(m, "QDelta", r1["stages"]["Q"]["all"]["delta_vs_output"], 2)
+        put_ci(m, "QSmall", r1["stages"]["Q"]["q1_recall_delta"], 1)
+        put_ci(m, "ESmall", r1["stages"]["E_matched"]["q1_recall_delta"], 1)
+        for c, e in a["R2"]["per_config"].items():
+            law_total += 1
+            law_holds += bool(e["tokens_law"]["holds"])
+            put(m, f"miss@{c}", f"{e['tokens_law']['miss_rate']:.1f}")
+            put(m, f"slope@{c}", f"{e['tokens_law']['slope']:+.2f}")
+            put(m, f"medTok@{c}", f"{e['median_tokens']:.0f}")
+        for c, o in a["R2"].get("out_of_sample", {}).items():
+            put(m, f"pred@{c}", f"{o['predicted_miss_rate']:.1f}")
+            put(m, f"obs@{c}", f"{o['observed']['estimate']:.1f}")
+        for c, e in a["R3"].items():
+            put_ci(m, f"recall@{c}", e["recall_q1q2"]["delta"], 1)
+            put_ci(m, f"fpr@{c}", e["fpr"]["delta"], 1)
+            put_ci(m, f"aurocDashb@{c}", e["auroc_dashb"]["delta"], 2)
+        cl = a["R4"].get("classes", {})
+        put(m, "misses", a["R4"].get("n_true_misses", "??"))
+        for k in ("out_of_view", "not_encoded", "lost_downstream"):
+            if k in cl:
+                put(m, k.replace("_", ""), f"{cl[k]['share']['estimate']:.0f}")
+        r5 = a["R5"]
+        ebr_works += r5["verdict"] == "WORKS"
+        for bench in ("repope", "dashb"):
+            put_ci(m, f"ebr@{bench}", r5[bench]["delta_vs_cheap"], 2)
+            put_ci(m, f"rich@{bench}", r5[bench]["delta_always_rich_vs_cheap"], 2)
+            put(m, f"cost@{bench}", f"{r5[bench]['relative_cost']:.2f}")
+        sens = load(OUT / m / "analysis_l2ext.json")
+        if sens is not None:
+            put(m, "sensVerdictSame", "yes" if sens["R1"]["verdict"] == r1["verdict"] else "no")
+    put("all", "nModels", len(A))
+    put("all", "nNoLoss", no_loss)
+    put("all", "nEbrWorks", ebr_works)
+    put("all", "nLawHolds", law_holds)
+    put("all", "nLaw", law_total)
+    if C:
+        for m in MODELS:
+            if m in C:
+                law = C[m][C[m]["delta"]["configs"][0]]["omission_law"]
+                put(m, "capSlope", f"{law['slope']:+.2f}")
+                put_ci(m, "capRecall", C[m]["delta"]["object_recall"], 1)
+                put_ci(m, "capChairI", C[m]["delta"]["CHAIR_i"], 2)
+    if I:
+        put("all", "int8Repope", f"{I['repope']['delta_int8_minus_bf16']['estimate']:+.2f}")
+        put("all", "int8Dashb", f"{I['dashb']['delta_int8_minus_bf16']['estimate']:+.2f}")
+    write("macros", ["% generated by scripts/om_tables.py; use \\res{model}{key}", r"\makeatletter",
+                     r"\newcommand{\res}[2]{\@ifundefined{res@#1@#2}{\textbf{??}}{\csname res@#1@#2\endcsname}}",
+                     *defs, r"\makeatother"])
+
+
 def main():
     table_configs()
     table_checks()
@@ -249,10 +351,13 @@ def main():
         table_r3(A)
         table_r4(A)
         table_r5(A)
+        table_sensitivity(A)
     if (C := load(OUT / "captions.json")) is not None:
         table_captions(C)
     if (I := load(OUT / "int8_control.json")) is not None:
         table_int8(I)
+    if A:
+        table_macros(A, C, I)
 
 
 if __name__ == "__main__":

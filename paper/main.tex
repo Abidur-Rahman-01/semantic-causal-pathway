@@ -4,6 +4,7 @@
 \IfFileExists{neurips_2027.sty}{\usepackage{neurips_2027}}{\usepackage[margin=1in]{geometry}}
 \usepackage[utf8]{inputenc}
 \usepackage[T1]{fontenc}
+\usepackage{lmodern}  % Type 1 fonts (bitmap EC fonts otherwise; venues require Type 1)
 \usepackage{amsmath,amssymb}
 \usepackage{booktabs}
 \usepackage{graphicx}
@@ -15,6 +16,7 @@
 
 \graphicspath{{figures/}}
 \IfFileExists{tables/r2_universality.tex}{\input{tables/r2_universality}}{}
+\IfFileExists{tables/macros.tex}{\input{tables/macros}}{\newcommand{\res}[2]{\textbf{??}}}
 
 \title{Where Omission Is Born: Token Coverage, Not the Language Model,\\Decides Which Objects a VLM Misses}
 \author{Anonymous authors}

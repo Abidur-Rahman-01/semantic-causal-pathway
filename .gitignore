@@ -16,3 +16,12 @@ models/
 checkpoints/
 .env
 .superpowers/
+
+# LaTeX build artifacts
+paper/*.aux
+paper/*.bbl
+paper/*.blg
+paper/*.fdb_latexmk
+paper/*.fls
+paper/*.log
+paper/*.out

@@ -1,0 +1,49 @@
+\section{Introduction}
+\label{sec:intro}
+Vision-language models (VLMs) err about objects in two directions. They \emph{fabricate} objects that are not
+there, and they \emph{omit} objects that are. Fabrication has a large literature of benchmarks and mitigations
+\citep{li2023pope,rohrbach2018chair,augustin2025dash}. Omission is usually treated as its mirror image and measured
+through the same accuracy numbers \citep{twocauses2025}. Yet the two call for different remedies, and the remedy
+for omission depends on a question that, to our knowledge, has not been answered with measurements inside the
+model: \emph{where is the evidence for a missed object lost?}
+
+There are three candidates. The object may never reach the model, because preprocessing crops it away. It may
+reach the model but never be encoded, because it covers too few visual tokens. Or it may be encoded and then lost
+in the language model, which fails to use visual tokens that carry it. Much mitigation work intervenes after the
+encoder, through contrastive decoding~\citep{leng2024vcd}, decoding-time penalties on over-trusted
+tokens~\citep{huang2024opera} or preference tuning of the language model~\citep{yu2024rlhfv}, which can only
+help if the evidence is still there. Work on vision-centric
+benchmarks finds that VLMs score below their own vision encoders and attributes the gap to the language
+model~\citep{fu2025hidden}. Small-object studies find that accuracy falls with object size and that cropping
+helps~\citep{zhang2025vicrop,shi2026smallobjects}, which points to the first two. None of these localises the loss
+for the same items across all stages.
+
+We do this for object presence in four open VLMs whose front-ends differ: LLaVA-1.5's fixed square input,
+Qwen2.5-VL's native resolution and InternVL3's tiles. For each question we read the evidence at five stages:
+the object's geometry in the model's input, the vision-encoder tokens, the projector output, the language
+model's image tokens at three depths, and its last prompt token, and we compare each with the answer's own margin.
+Two methodological choices make the comparison decisive. A multi-instance probe reads sets of tokens, where a
+small object may occupy only one, and it is trained with exactly the supervision of the answer-level probe. And
+token coverage, the number of visual tokens an object occupies, is computed through each processor's real
+resize, crop and tiling geometry, verified against the processors themselves. All rules, thresholds and grids were
+fixed before evaluation.
+
+\paragraph{Findings.}
+\begin{enumerate}[leftmargin=1.4em,itemsep=2pt]
+  \item \textbf{No detectable loss downstream of the encoder} (Section~\ref{sec:r1}). In \res{all}{nNoLoss} of
+    \res{all}{nModels} models no stage ranks presence better than the answer; token stages rank it worse, and
+    the last prompt token matches it to within half a point.
+  \item \textbf{A token-coverage law} (Section~\ref{sec:r2}). Miss probability falls log-linearly with coverage
+    in every configuration. One curve fits all front-ends better than object area does, and the law predicts
+    the miss rate after tokens are removed.
+  \item \textbf{Resolution is causal, and defaults matter} (Sections~\ref{sec:r3}--\ref{sec:r4}). Halving
+    resolution costs Qwen2.5-VL about 15 points of small-object recall; the Hugging Face LLaVA-1.5 centre crop
+    alone causes \res{llava}{outofview}\% of that model's misses; most other misses are never encoded.
+  \item \textbf{Adding tokens is not free, and uncertainty does not tell where to add them}
+    (Section~\ref{sec:r5}). Richer configurations repair omissions but add false positives, and our
+    pre-registered uncertainty-gated escalation (EBR) fails, because repairs and new hallucinations sit in the
+    same uncertainty band.
+\end{enumerate}
+The practical consequence is that omission is not mainly a language-model problem: methods that only change
+decoding or the language model cannot recover evidence the encoder never received. The lever is the front end,
+how many tokens an object gets, and the cost of pulling it is paid in false positives.
