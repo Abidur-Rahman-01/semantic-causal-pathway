@@ -10,6 +10,7 @@ Writes outputs/omission/captions.json.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sys
@@ -50,7 +51,14 @@ def main():
     for (img, cat), bxs in boxes.items():
         by_image[img][cat] = bxs
     result = {"protocol": {"prompt": "Please describe this image in detail.", "max_new_tokens": 256, "decoding": "greedy",
-                           "chair_source": "LisaAnne/Hallucination@6e4d33c4 (ported; see fcct/om_chair.py)"}}
+                           "chair_source": "LisaAnne/Hallucination@6e4d33c4 (ported; see fcct/om_chair.py)",
+                           "sources_sha256": {name: hashlib.sha256((sources / name).read_bytes()).hexdigest()
+                                              for name in ("chair_dl/synonyms.txt", "chair_dl/chair.py",
+                                                           "annotations/captions_val2014.json", "instances_val2014.json")}}}
+    expected = {"chair_dl/synonyms.txt": "b685537b", "chair_dl/chair.py": "b05f701c"}  # pinned in fcct/om_chair.py
+    for name, prefix in expected.items():
+        if not result["protocol"]["sources_sha256"][name].startswith(prefix):
+            raise ValueError(f"{name} does not match the pinned CHAIR source")
     for model, pair in PAIRS.items():
         paths = {c: ROOT / "outputs/omission" / model / c / "captions.jsonl" for c in pair}
         if not all(p.exists() for p in paths.values()):
