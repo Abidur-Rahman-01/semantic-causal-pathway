@@ -86,8 +86,9 @@ All rules were fixed before any test evaluation; amendments made on development 
 Appendix~\ref{app:amendments}. CIs are 95\% image-clustered paired bootstraps (2{,}000 resamples).
 \begin{description}[leftmargin=1.2em,itemsep=2pt]
 \item[R1 Localisation.] A stage \emph{retains evidence the output loses} if its AUROC exceeds the output's by
-  $\ge 1.0$ point with CI $>0$ (all or adversarial), or if at the output's false-positive rate it recalls
-  $\ge 5$ points more of the smallest fifth of present objects.
+  $\ge 1.0$ point with CI $>0$ (all or adversarial, matched supervision); the verdict names the earliest such
+  stage. Separately, a stage \emph{beats the output on small objects} if, at the output's false-positive rate, it
+  recalls $\ge 5$ points more of the smallest area fifth of present objects (CI $>0$).
 \item[R2 Coverage law.] Among RePOPE-confirmed positives, $\Pr(\text{miss}) = \sigma(a + b\log_2(1+k))$ with $k$
   the token coverage; the law holds if $b$'s CI is below zero. We compare with relative area, test universality
   across models with a likelihood-ratio test, and predict each intervention's miss rate from its coverage alone.
