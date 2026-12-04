@@ -87,4 +87,19 @@ free.
 
 ## Results
 
-See `outputs/omission/summary.md`; the verdicts are summarised below once the run is complete.
+Full numbers with CIs: `outputs/omission/summary.md`, `paper/tables/*.tex`, the paper (`paper/main.pdf`). The
+verdicts under the pre-registered rules:
+
+| Rule | Verdict | Key evidence |
+|---|---|---|
+| R1 | **No detectable downstream loss, 4 of 4 models** | Every token stage ranks presence below the answer (E, matched supervision: −1.8 to −3.2 AUROC points). The last-token probe Q matches the answer within 0.5 points. Qwen2.5-VL-7B's Q beats the answer on small objects (+8.8 [+2.1, +14.0]); this is reported separately and is not part of the verdict. |
+| R2 | **Coverage law holds, 10 of 10 configurations** | Slopes are negative with CI < 0 everywhere. Across the four models, one common slope fits (slope-only LRT p = 0.34) but intercepts differ, so a fully shared curve is rejected (p < 0.001). On area the models lie much further apart. Out of sample, coverage predicts the intervention's miss rate in 3 of 6 cases; it over-predicts the ×2 benefit and InternVL's one-tile cost. |
+| R3 | **Removing tokens causes omission; adding them repairs at a price** | Halving Qwen's resolution: recall −15.3 (3B) and −14.6 (7B), FPR unchanged. InternVL with one tile: −3.8 [−6.0, −1.7]. LLaVA `tiles`: recall +21.0 but FPR +7.7. `pad` and ×2 give small gains that miss the pre-registered bar. |
+| R4 | **"Not encoded" is the largest class in every model** | 45% for LLaVA, which also has 37% out of view through the HF centre crop; 65% / 78% for Qwen 3B / 7B; 74% for InternVL, but of only 19 misses. |
+| R5 | **EBR does not work, 0 of 4 models (not claimed)** | Repaired misses and new false "yes" answers fall into the uncertainty band in similar shares. For InternVL none of the flips fall inside the band. |
+
+Additional analyses:
+
+- **Sensitivity.** With the L2 grid extended to 1e-6, no R1 verdict changes, and the largest change in any stage's ΔAUROC is 0.98 points (`analysis_l2ext.json`, paper Appendix).
+- **int8 control.** Qwen2.5-VL-3B in int8 vs bf16: RePOPE +0.01, DASH-B −0.07 AUROC.
+- **Captions.** These are in `outputs/omission/captions.json`, and the omission-law slopes are in the paper's captions table.

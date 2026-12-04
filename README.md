@@ -20,6 +20,18 @@ under the paper's (VCD) decoding protocol. Full results and method details are i
   weights: +0.1 to +0.3 pp (not significant). Order-1 weights (paper "w/o RRs"):
   +1.1 to +1.8 pp (p < 0.003). Paper: about +6 pp.
 
+## Follow-up study: where omission is born (branch `omission`)
+
+A pre-registered study of object omission in four VLMs: LLaVA-1.5-7B, Qwen2.5-VL-3B/7B and InternVL3-8B. Its
+findings:
+
+- There is no detectable loss of object evidence downstream of the vision encoder.
+- Miss probability follows a token-coverage law.
+- Resolution acts as a causal knob.
+- The uncertainty-gated escalation method that was pre-registered does not work, and the study reports it as negative.
+
+Protocol, commands and verdicts: [docs/omission.md](docs/omission.md). Paper source: `paper/`.
+
 ## Run the experiment
 
 ```powershell

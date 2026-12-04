@@ -332,12 +332,19 @@ def table_macros(A, C, I):
     put("all", "nOosHolds", oos_holds)
     put("all", "nOos", oos_total)
     if C:
+        cap_holds = cap_total = 0
         for m in MODELS:
             if m in C:
-                law = C[m][C[m]["delta"]["configs"][0]]["omission_law"]
+                for c in C[m]["delta"]["configs"]:  # every captioned configuration: slope CI entirely below 0
+                    cap_total += 1
+                    cap_holds += C[m][c]["omission_law"]["slope_hi"] < 0
+                law = C[m]["base"]["omission_law"]  # the default configuration (InternVL's pair is low, base)
                 put(m, "capSlope", f"{law['slope']:+.2f}")
+                put(m, "capSlopeCI", f"[{law['slope_lo']:+.2f}, {law['slope_hi']:+.2f}]")
                 put_ci(m, "capRecall", C[m]["delta"]["object_recall"], 1)
                 put_ci(m, "capChairI", C[m]["delta"]["CHAIR_i"], 2)
+        put("all", "nCapLawHolds", cap_holds)
+        put("all", "nCapLaw", cap_total)
     if I:
         put("all", "int8Repope", f"{I['repope']['delta_int8_minus_bf16']['estimate']:+.2f}")
         put("all", "int8Dashb", f"{I['dashb']['delta_int8_minus_bf16']['estimate']:+.2f}")

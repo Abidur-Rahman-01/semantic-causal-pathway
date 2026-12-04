@@ -39,7 +39,8 @@ fixed before evaluation.
     miss rate after an intervention in \res{all}{nOosHolds} of \res{all}{nOos} cases; where it fails, extra
     tokens are worth less than it assumes.
   \item \textbf{Resolution is causal, and defaults matter} (Sections~\ref{sec:r3}--\ref{sec:r4}). Halving
-    resolution costs Qwen2.5-VL about 15 points of small-object recall; the Hugging Face LLaVA-1.5 centre crop
+    resolution changes Qwen2.5-VL's small-object recall by \res{qwen}{recall@half} (3B) and
+    \res{qwen7b}{recall@half} points (7B); the Hugging Face LLaVA-1.5 centre crop
     alone causes \res{llava}{outofview}\% of that model's misses; most other misses are never encoded.
   \item \textbf{Adding tokens is not free, and uncertainty does not tell where to add them}
     (Section~\ref{sec:r5}). Richer configurations repair omissions but add false positives, and our

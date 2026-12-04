@@ -8,8 +8,9 @@ better than the answer itself (\res{all}{nNoLoss} of \res{all}{nModels} models):
 downstream of the encoder. Instead, omission is governed by \emph{token coverage}, the number of visual tokens an
 object occupies after resizing, cropping and tiling. Miss probability falls log-linearly with coverage in all
 \res{all}{nLaw} configurations, and models with fixed, native-resolution and tiled front-ends share one slope on
-coverage, differing only in their baseline; on object area they lie much further apart. Resolution is causal: halving it costs Qwen2.5-VL
-about 15 points of small-object recall without changing false positives, and in LLaVA-1.5 \res{llava}{outofview}\% of all misses
+coverage, differing only in their baseline; on object area they lie much further apart. Resolution is causal:
+halving it changes Qwen2.5-VL's small-object recall by \res{qwen}{recall@half} (3B) and \res{qwen7b}{recall@half}
+points (7B) without changing false positives, and in LLaVA-1.5 \res{llava}{outofview}\% of all misses
 are objects that the Hugging Face centre crop removes before the model sees them. Most remaining misses are never
 encoded. Adding tokens repairs omissions but raises false positives, and an uncertainty-gated escalation method
 (EBR) that we pre-registered does not work: the questions that more resolution would fix are no more uncertain

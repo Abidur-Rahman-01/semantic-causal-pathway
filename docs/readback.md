@@ -216,3 +216,11 @@ Actually Measure."*
 .venv\Scripts\python.exe scripts/readback_report.py                        # outputs/readback/summary.md
 .venv\Scripts\python.exe -m unittest tests.test_readback -v                # 28 tests
 ```
+
+**Follow-up (2026-12).** The omission study (`docs/omission.md`, branch `omission`) addresses all three risks:
+
+- **Benchmarks.** It adds DASH-B and CHAIR captions.
+- **Models.** It covers four models from three families: LLaVA-1.5-7B, Qwen2.5-VL-3B/7B and InternVL3-8B, with int8 stated and controlled.
+- **Small objects.** It turns the size profile into a token-coverage law, with resolution tested as a causal intervention.
+
+Its pre-registered uncertainty-gated method (EBR) is reported as a negative result.
