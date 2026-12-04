@@ -123,6 +123,8 @@ def table_r2(A, uni):
             f"\\newcommand{{\\uniSlopeChi}}{{{uni['lrt_slope_only']['chi2']:.1f}}}",
             f"\\newcommand{{\\uniSlopeP}}{{{uni['lrt_slope_only']['p']:.2g}}}",
             f"\\newcommand{{\\uniAreaChi}}{{{uni['area_lrt_vs_shared']['chi2']:.1f}}}",
+            f"\\newcommand{{\\uniSlopeDf}}{{{uni['lrt_slope_only']['df']}}}",
+            f"\\newcommand{{\\uniNModels}}{{{len(uni['models'])}}}",
         ])
 
 
@@ -279,7 +281,7 @@ def table_macros(A, C, I):
         put(m, key, f"{scale * s['estimate']:+.{d}f}")
         put(m, key + "CI", f"[{scale * s['lo']:+.{d}f}, {scale * s['hi']:+.{d}f}]")
 
-    no_loss, ebr_works, law_holds, law_total = 0, 0, 0, 0
+    no_loss, ebr_works, law_holds, law_total, oos_holds, oos_total = 0, 0, 0, 0, 0, 0
     for m, a in A.items():
         r1 = a["R1"]
         put(m, "name", NAMES[m])
@@ -300,6 +302,8 @@ def table_macros(A, C, I):
             put(m, f"slope@{c}", f"{e['tokens_law']['slope']:+.2f}")
             put(m, f"medTok@{c}", f"{e['median_tokens']:.0f}")
         for c, o in a["R2"].get("out_of_sample", {}).items():
+            oos_total += 1
+            oos_holds += bool(o["holds"])
             put(m, f"pred@{c}", f"{o['predicted_miss_rate']:.1f}")
             put(m, f"obs@{c}", f"{o['observed']['estimate']:.1f}")
         for c, e in a["R3"].items():
@@ -325,6 +329,8 @@ def table_macros(A, C, I):
     put("all", "nEbrWorks", ebr_works)
     put("all", "nLawHolds", law_holds)
     put("all", "nLaw", law_total)
+    put("all", "nOosHolds", oos_holds)
+    put("all", "nOos", oos_total)
     if C:
         for m in MODELS:
             if m in C:

@@ -34,8 +34,10 @@ fixed before evaluation.
     \res{all}{nModels} models no stage ranks presence better than the answer; token stages rank it worse, and
     the last prompt token matches it to within half a point.
   \item \textbf{A token-coverage law} (Section~\ref{sec:r2}). Miss probability falls log-linearly with coverage
-    in every configuration. One curve fits all front-ends better than object area does, and the law predicts
-    the miss rate after tokens are removed.
+    in every configuration. All four front-ends share one slope on coverage and differ only in their baseline,
+    and their curves lie far closer on coverage than on object area. From coverage alone the law predicts the
+    miss rate after an intervention in \res{all}{nOosHolds} of \res{all}{nOos} cases; where it fails, extra
+    tokens are worth less than it assumes.
   \item \textbf{Resolution is causal, and defaults matter} (Sections~\ref{sec:r3}--\ref{sec:r4}). Halving
     resolution costs Qwen2.5-VL about 15 points of small-object recall; the Hugging Face LLaVA-1.5 centre crop
     alone causes \res{llava}{outofview}\% of that model's misses; most other misses are never encoded.

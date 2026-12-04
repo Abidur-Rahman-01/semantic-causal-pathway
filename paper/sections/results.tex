@@ -13,12 +13,13 @@ than the answer: the encoder output E trails it by \res{llava}{EDelta}~\res{llav
 LLaVA-1.5, \res{qwen}{EDelta}~\res{qwen}{EDeltaCI} in Qwen2.5-VL-3B, \res{qwen7b}{EDelta}~\res{qwen7b}{EDeltaCI}
 in Qwen2.5-VL-7B and \res{internvl}{EDelta}~\res{internvl}{EDeltaCI} in InternVL3-8B. Projector and LLM
 image-token stages are no better. Even with all 80 COCO labels as supervision, an upper estimate of what a linear
-reader can extract, the best token stage only reaches parity
+reader can extract, the best token stage at most reaches parity
 (LLaVA-1.5: \res{llava}{bestStage}, \res{llava}{bestStageDelta}~\res{llava}{bestStageDeltaCI};
 Qwen2.5-VL-3B: \res{qwen}{bestStage}, \res{qwen}{bestStageDelta}~\res{qwen}{bestStageDeltaCI};
 Qwen2.5-VL-7B: \res{qwen7b}{bestStage}, \res{qwen7b}{bestStageDelta}~\res{qwen7b}{bestStageDeltaCI};
 InternVL3-8B: \res{internvl}{bestStage}, \res{internvl}{bestStageDelta}~\res{internvl}{bestStageDeltaCI}).
-The last-token probe Q, which sees exactly what the answer head sees, ties with the answer
+The last-token probe Q, which sees exactly what the answer head sees, matches the answer to within half
+a point
 (LLaVA-1.5 \res{llava}{QDelta}, Qwen2.5-VL-3B \res{qwen}{QDelta}, Qwen2.5-VL-7B \res{qwen7b}{QDelta}, InternVL3-8B
 \res{internvl}{QDelta}). Read together: whatever presence evidence a linear reader can find anywhere in the model
 is already in the answer's ranking.
@@ -46,20 +47,24 @@ configuration (\res{all}{nLawHolds} of \res{all}{nLaw}; Figure~\ref{fig:law}, Ta
 Qwen2.5-VL-3B \texttt{base}, objects with one to four tokens are missed about half the time and objects with more
 than 64 tokens about 1\% of the time. Two properties make $k$ more than a proxy for size.
 
-\emph{It transfers across tokenisers.} Fitted on the four models' default configurations, a single curve
-(slope~$\uniSlope$) is not rejected against model-specific curves ($\chi^2=\uniChi$, df~\uniDf, $p=\uniP$); the
-same test on relative object area gives $\chi^2=\uniAreaChi$. Counting tokens, rather than pixels, brings models
-with fixed, native-resolution and tiled front-ends onto one curve.
+\emph{Its slope transfers across tokenisers.} On the \uniNModels{} default configurations, model-specific
+slopes do not improve on one common slope ($\chi^2=\uniSlopeChi$, df~\uniSlopeDf, $p=\uniSlopeP$; common slope
+$\uniCommonSlope$). The models differ in their intercepts, i.e.\ in their baseline miss rate, so a fully shared
+curve is rejected ($\chi^2=\uniChi$, df~\uniDf). On relative object area the same models lie much further apart
+($\chi^2=\uniAreaChi$ against a shared curve). Counting tokens rather than pixels removes most of the difference
+between fixed, native-resolution and tiled front-ends; what remains is a per-model offset.
 
-\emph{It predicts interventions in the harmful direction.} From the \texttt{base} fit alone, halving Qwen's
-resolution should raise the miss rate to \res{qwen}{pred@half}\% (observed \res{qwen}{obs@half}\%) for the 3B
+\emph{Out of sample it gets the direction right, the size in half of the cases.} From each model's default
+fit alone, coverage predicts the intervention's miss rate inside its 95\% CI in \res{all}{nOosHolds} of
+\res{all}{nOos} cases. Halving Qwen's resolution should raise the miss rate to \res{qwen}{pred@half}\% (observed \res{qwen}{obs@half}\%) for the 3B
 model and to \res{qwen7b}{pred@half}\% (observed \res{qwen7b}{obs@half}\%) for the 7B model. Removing LLaVA-1.5's
-centre crop is predicted at \res{llava}{pred@pad}\% (observed \res{llava}{obs@pad}\%). Doubling resolution, in
-contrast, helps less than coverage predicts (Qwen2.5-VL-3B: predicted \res{qwen}{pred@high}\%, observed
+centre crop is predicted at \res{llava}{pred@pad}\% (observed \res{llava}{obs@pad}\%). The law over-predicts the other three effects. Doubling resolution helps less than coverage predicts (Qwen2.5-VL-3B: predicted \res{qwen}{pred@high}\%, observed
 \res{qwen}{obs@high}\%; 7B: \res{qwen7b}{pred@high}\%, observed \res{qwen7b}{obs@high}\%). Beyond the native
 scale, an extra token on an object is worth less: the curve is flatter at $\times2$ (slope \res{qwen}{slope@high}
-vs.\ \res{qwen}{slope@base} for the 3B model). Coverage is necessary for recall, but upsampling does not supply
-detail the image lacks.
+vs.\ \res{qwen}{slope@base} for the 3B model); upsampling adds tokens but no detail the image lacks. In the
+other direction, InternVL3-8B's single $448{\times}448$ view costs less than its token count suggests (predicted
+\res{internvl}{pred@low}\%, observed \res{internvl}{obs@low}\%): a law fitted on tiles under-rates what one
+whole-image view retains. Coverage is a necessary condition for recall, not a complete account of it.
 
 \begin{figure}[t]
 \centering
@@ -96,7 +101,8 @@ the input; the original LLaVA-1.5 preprocessing would have kept them. Of the rem
 \res{llava}{notencoded}\% in LLaVA-1.5, \res{qwen}{notencoded}\% in Qwen2.5-VL-3B, \res{qwen7b}{notencoded}\% in
 Qwen2.5-VL-7B and \res{internvl}{notencoded}\% in InternVL3-8B. The \emph{lost downstream} share
 (\res{llava}{lostdownstream}\%, \res{qwen}{lostdownstream}\%, \res{qwen7b}{lostdownstream}\%,
-\res{internvl}{lostdownstream}\%) is an upper bound on what a perfect language model could recover from the
+\res{internvl}{lostdownstream}\%; InternVL3-8B misses only \res{internvl}{misses} confirmed objects, so its
+shares are imprecise) is an upper bound on what a perfect language model could recover from the
 encoder's tokens. It is not evidence that the language model discards information: these are misses where the
 probe fires and the answer does not, while over all questions the probe ranks presence no better than the
 answer (R1).
@@ -120,13 +126,15 @@ EBR escalates the questions whose cheap margin lies near the threshold. It works
 (Qwen2.5-VL-3B), \res{qwen7b}{ebr@repope}~\res{qwen7b}{ebr@repopeCI} (Qwen2.5-VL-7B) and
 \res{internvl}{ebr@repope}~\res{internvl}{ebr@repopeCI} (InternVL3-8B), against
 \res{llava}{rich@repope}, \res{qwen}{rich@repope}, \res{qwen7b}{rich@repope} and \res{internvl}{rich@repope} for
-always using the rich configuration at several times the visual-token cost. On DASH-B the rich configuration itself does
-not help (LLaVA-1.5 \res{llava}{rich@dashb}, Qwen2.5-VL-3B \res{qwen}{rich@dashb}, Qwen2.5-VL-7B
-\res{qwen7b}{rich@dashb}), so there is little for EBR to keep.
+always using the rich configuration at several times the visual-token cost. On DASH-B the rich configuration itself helps only
+InternVL3-8B (\res{internvl}{rich@dashb}~\res{internvl}{rich@dashbCI}); for LLaVA-1.5
+(\res{llava}{rich@dashb}), Qwen2.5-VL-3B (\res{qwen}{rich@dashb}) and Qwen2.5-VL-7B (\res{qwen7b}{rich@dashb})
+there is nothing for EBR to keep.
 
 The flip diagnostic (Table~\ref{tab:flips}) shows why. In every model and benchmark, the share of the rich
 configuration's repaired misses that fall inside the band is matched by a similar share of its new false
-``yes'' answers, and the new false ``yes'' answers are often more numerous. Near the threshold, the cheap margin
+``yes'' answers, and the new false ``yes'' answers are often more numerous. For InternVL3-8B the band holds
+none of the flips at all: the one-tile view is already confident on every item that tiling flips. Near the threshold, the cheap margin
 does not separate a missed small object from an absent one that more resolution will hallucinate, so escalating on
 uncertainty buys both. A useful escalation signal probably has to come from outside the answer's own margin.
 
