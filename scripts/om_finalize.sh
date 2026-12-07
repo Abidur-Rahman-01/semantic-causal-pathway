@@ -2,7 +2,7 @@
 # Final CPU pass, run after every GPU job (om_queue4.sh) has finished. Regenerates every analysis, table and
 # figure from the saved stores, so no number in the paper comes from an earlier partial run:
 #   1. unit tests;
-#   2. token geometry recomputed from scratch and required to match the stores the analyses used, byte for byte;
+#   2. token geometry recomputed for every configuration and required to equal the saved files exactly;
 #   3. read-back follow-ups, R1-R5 for all four models, caption metrics, report, figures, LaTeX tables.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -15,15 +15,11 @@ export CUDA_VISIBLE_DEVICES=
 step "unit tests"; $PY -m unittest tests.test_omission
 
 step "geometry from scratch"
-rm -rf $G.before_rerun && cp -r $G $G.before_rerun  # kept until the comparison passes
-sha256sum $G/*.json > $L/geometry_sha256_before.txt
-$PY -u scripts/om_geometry.py > $L/geometry_rerun.log 2>&1
-sha256sum $G/*.json > $L/geometry_sha256_after.txt
-if ! diff -q $L/geometry_sha256_before.txt $L/geometry_sha256_after.txt; then
-  echo "geometry changed on recomputation; originals kept in $G.before_rerun"; exit 1
-fi
-rm -rf $G.before_rerun
-echo "geometry reproduces byte for byte"
+# Recompute every configuration in memory and require objects and image_tokens to equal the saved files exactly.
+# (A plain rerun is not a check: om_geometry.py skips files that exist.)
+sha256sum $G/*.json > $L/geometry_sha256.txt
+$PY -u scripts/om_geometry.py --check > $L/geometry_check.log 2>&1 || { tail -n 20 $L/geometry_check.log; exit 1; }
+grep -E "IDENTICAL|DIFFERS|GEOMETRY_CHECK" $L/geometry_check.log
 
 step "follow-ups"; $PY -u scripts/om_followups.py > $L/followups.log 2>&1
 for m in llava qwen qwen7b internvl; do

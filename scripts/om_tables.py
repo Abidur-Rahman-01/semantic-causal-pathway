@@ -332,9 +332,12 @@ def table_macros(A, C, I):
     put("all", "nOosHolds", oos_holds)
     put("all", "nOos", oos_total)
     if C:
-        cap_holds = cap_total = 0
+        cap_holds = cap_total = chair_null = recall_up = cap_models = 0
         for m in MODELS:
             if m in C:
+                cap_models += 1
+                chair_null += C[m]["delta"]["CHAIR_i"]["lo"] <= 0 <= C[m]["delta"]["CHAIR_i"]["hi"]
+                recall_up += C[m]["delta"]["object_recall"]["lo"] > 0
                 for c in C[m]["delta"]["configs"]:  # every captioned configuration: slope CI entirely below 0
                     cap_total += 1
                     cap_holds += C[m][c]["omission_law"]["slope_hi"] < 0
@@ -345,6 +348,9 @@ def table_macros(A, C, I):
                 put_ci(m, "capChairI", C[m]["delta"]["CHAIR_i"], 2)
         put("all", "nCapLawHolds", cap_holds)
         put("all", "nCapLaw", cap_total)
+        put("all", "nCapModels", cap_models)
+        put("all", "nCapChairNull", chair_null)  # CHAIR_i change: 95% CI includes 0
+        put("all", "nCapRecallUp", recall_up)    # object recall change: 95% CI above 0
     if I:
         put("all", "int8Repope", f"{I['repope']['delta_int8_minus_bf16']['estimate']:+.2f}")
         put("all", "int8Dashb", f"{I['dashb']['delta_int8_minus_bf16']['estimate']:+.2f}")

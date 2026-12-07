@@ -48,6 +48,10 @@ for m in llava qwen qwen7b internvl; do .venv/Scripts/python.exe -u scripts/om_s
 
 Tests: `.venv/Scripts/python.exe -m unittest tests.test_omission`.
 
+Final pass: `bash scripts/om_finalize.sh` runs on the CPU and regenerates everything that step 4 produces, from the
+saved stores. It first runs the tests and `om_geometry.py --check`, which recomputes the token geometry of every
+configuration and requires it to equal the saved files exactly.
+
 ### Implementation checks (recorded in each `run.json`)
 
 - **Prefix caching.** The image prefix is run once and every question reuses its KV cache. Eight full uncached
@@ -102,4 +106,10 @@ Additional analyses:
 
 - **Sensitivity.** With the L2 grid extended to 1e-6, no R1 verdict changes, and the largest change in any stage's ΔAUROC is 0.98 points (`analysis_l2ext.json`, paper Appendix).
 - **int8 control.** Qwen2.5-VL-3B in int8 vs bf16: RePOPE +0.01, DASH-B −0.07 AUROC.
-- **Captions.** These are in `outputs/omission/captions.json`, and the omission-law slopes are in the paper's captions table.
+- **Captions.** The coverage law carries over to free generation: in all 8 of 8 captioned configurations the
+  omission slope is negative with its CI below 0, ranging from −0.41 to −0.60. Recall changes with the richer view
+  are LLaVA pad +1.4, Qwen-3B ×2 +2.1, Qwen-7B ×2 +0.9 and InternVL tiled +3.2. Only Qwen-3B's and InternVL's are
+  above 0. No model shows a CHAIR_i change distinguishable from 0. InternVL's tiled view was captioned partly at
+  batch 4 (see the spec's amendment log).
+- **Reproducibility.** `om_finalize.sh` regenerated every number from the saved stores on 2026-12-07. The token
+  geometry of all 12 configurations, recomputed from scratch, equals the saved files exactly.

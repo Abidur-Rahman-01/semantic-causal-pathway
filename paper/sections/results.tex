@@ -83,7 +83,8 @@ clearest causal test: at half resolution, recall of the two smallest area fifths
 \res{qwen7b}{recall@half}~\res{qwen7b}{recall@halfCI} for the 7B model, while the false-positive rate does not
 move (\res{qwen}{fpr@half}~\res{qwen}{fpr@halfCI} and \res{qwen7b}{fpr@half}~\res{qwen7b}{fpr@halfCI} points). InternVL3-8B with one tile instead of its default tiling
 changes small-object recall by \res{internvl}{recall@low}~\res{internvl}{recall@lowCI}.
-Adding tokens repairs omissions, but at a price that the pre-registered rule makes visible. LLaVA-1.5 with
+Adding tokens raises recall, but the one configuration that repairs omissions under the pre-registered rule
+pays for it. LLaVA-1.5 with
 $2{\times}2$ tiles recovers \res{llava}{recall@tiles}~\res{llava}{recall@tilesCI} points of small-object recall
 and is the only intervention that passes R3, but it also raises the false-positive rate by
 \res{llava}{fpr@tiles}~\res{llava}{fpr@tilesCI} points and lowers DASH-B AUROC by
@@ -120,7 +121,11 @@ configuration changes object recall by \res{llava}{capRecall}~\res{llava}{capRec
 \res{qwen}{capRecall}~\res{qwen}{capRecallCI} (Qwen2.5-VL-3B, $\times2$),
 \res{qwen7b}{capRecall}~\res{qwen7b}{capRecallCI} (Qwen2.5-VL-7B, $\times2$) and
 \res{internvl}{capRecall}~\res{internvl}{capRecallCI} (InternVL3-8B, tiled vs.\ one tile), and CHAIR$_i$ by
-\res{llava}{capChairI}, \res{qwen}{capChairI}, \res{qwen7b}{capChairI} and \res{internvl}{capChairI}.
+\res{llava}{capChairI}, \res{qwen}{capChairI}, \res{qwen7b}{capChairI} and \res{internvl}{capChairI}. The
+recall gain is distinguishable from zero in \res{all}{nCapRecallUp} of \res{all}{nCapModels} models; the CI of the
+CHAIR$_i$ change includes zero in \res{all}{nCapChairNull} of \res{all}{nCapModels}.
+In free generation, then, the richer views name somewhat more of the objects that are present, and at this
+sample size we detect no change in hallucination.
 
 \subsection{R5: the answer's own uncertainty does not find the fixable questions}
 \label{sec:r5}

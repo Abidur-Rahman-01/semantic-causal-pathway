@@ -31,8 +31,8 @@ fixed before evaluation.
 \paragraph{Findings.}
 \begin{enumerate}[leftmargin=1.4em,itemsep=2pt]
   \item \textbf{No detectable loss downstream of the encoder} (Section~\ref{sec:r1}). In \res{all}{nNoLoss} of
-    \res{all}{nModels} models no stage ranks presence better than the answer; token stages rank it worse, and
-    the last prompt token matches it to within half a point.
+    \res{all}{nModels} models no stage ranks presence better than the answer by the pre-registered margin;
+    token stages rank it worse, and the last prompt token matches it to within half a point.
   \item \textbf{A token-coverage law} (Section~\ref{sec:r2}). Miss probability falls log-linearly with coverage
     in every configuration. All four front-ends share one slope on coverage and differ only in their baseline,
     and their curves lie far closer on coverage than on object area. From coverage alone the law predicts the
@@ -43,10 +43,11 @@ fixed before evaluation.
     \res{qwen7b}{recall@half} points (7B); the Hugging Face LLaVA-1.5 centre crop
     alone causes \res{llava}{outofview}\% of that model's misses; most other misses are never encoded.
   \item \textbf{Adding tokens is not free, and uncertainty does not tell where to add them}
-    (Section~\ref{sec:r5}). Richer configurations repair omissions but add false positives, and our
+    (Section~\ref{sec:r5}). Richer configurations raise recall, but the only one that repairs omissions by
+    our criterion (LLaVA-1.5 with tiles) also adds false positives, and our
     pre-registered uncertainty-gated escalation (EBR) fails, because repairs and new hallucinations sit in the
     same uncertainty band.
 \end{enumerate}
 The practical consequence is that omission is not mainly a language-model problem: methods that only change
 decoding or the language model cannot recover evidence the encoder never received. The lever is the front end,
-how many tokens an object gets, and the cost of pulling it is paid in false positives.
+how many tokens an object gets, and pulling it hard enough to repair omissions can cost false positives.
