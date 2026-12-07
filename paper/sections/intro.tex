@@ -1,41 +1,40 @@
 \section{Introduction}
 \label{sec:intro}
 Vision-language models (VLMs) err about objects in two directions. They \emph{fabricate} objects that are not
-there, and they \emph{omit} objects that are. Fabrication has a large literature of benchmarks and mitigations
-\citep{li2023pope,rohrbach2018chair,augustin2025dash}. Omission is usually treated as its mirror image and measured
-through the same accuracy numbers \citep{twocauses2025}. Yet the two call for different remedies, and the remedy
-for omission depends on a question that, to our knowledge, has not been answered with measurements inside the
-model: \emph{where is the evidence for a missed object lost?}
+there, and they \emph{omit} objects that are. A growing body of work places such visual failures in the language
+model, which would make omission a failure to use evidence the model already has.
+VLMs score below their own vision encoders on vision-centric tasks~\citep{fu2025hidden}. Probes on the vision tower
+detect changes that leave the answer unchanged~\citep{zhang2026insensitivity}. Decoder layers carry answer-relevant
+evidence before it reaches the output~\citep{zhou2026ignorance}, and they carry objects that captions leave
+out~\citep{ko2026patchgate}. Much mitigation work acts on the same assumption, through contrastive
+decoding~\citep{leng2024vcd}, decoding-time penalties on over-trusted tokens~\citep{huang2024opera} or preference
+tuning of the language model~\citep{yu2024rlhfv}. These methods can only help if the evidence is still there when
+the language model reads it.
 
-There are three candidates. The object may never reach the model, because preprocessing crops it away. It may
-reach the model but never be encoded, because it covers too few visual tokens. Or it may be encoded and then lost
-in the language model, which fails to use visual tokens that carry it. Much mitigation work intervenes after the
-encoder, through contrastive decoding~\citep{leng2024vcd}, decoding-time penalties on over-trusted
-tokens~\citep{huang2024opera} or preference tuning of the language model~\citep{yu2024rlhfv}, which can only
-help if the evidence is still there. Work on vision-centric
-benchmarks finds that VLMs score below their own vision encoders and attributes the gap to the language
-model~\citep{fu2025hidden}. Small-object studies find that accuracy falls with object size and that cropping
-helps~\citep{zhang2025vicrop,shi2026smallobjects}, which points to the first two. None of these localises the loss
-for the same items across all stages.
+A probe that beats an answer is evidence of loss only if the two are compared fairly. They must be trained for the
+same target, scored on the same items, and compared without a threshold that favours one of them. Object presence
+lets us impose all three. There are then three places a present object can be lost. Preprocessing may crop it
+away. It may reach the model but not be encoded, because it covers too few visual tokens. Or it may be encoded and
+then dropped by the language model. Small-object studies show that accuracy falls with object size and with the
+tokens an object receives~\citep{zhang2025vicrop,shi2026smallobjects}, which points to the first two. None of these
+studies localises the loss for the same items across all stages.
 
-We do this for object presence in four open VLMs whose front-ends differ: LLaVA-1.5's fixed square input,
-Qwen2.5-VL's native resolution and InternVL3's tiles. For each question we read the evidence at five stages:
-the object's geometry in the model's input, the vision-encoder tokens, the projector output, the language
-model's image tokens at three depths, and its last prompt token, and we compare each with the answer's own margin.
-Two methodological choices make the comparison decisive. A multi-instance probe reads sets of tokens, where a
-small object may occupy only one, and it is trained with exactly the supervision of the answer-level probe. And
-token coverage, the number of visual tokens an object occupies, is computed through each processor's real
-resize, crop and tiling geometry, verified against the processors themselves. All rules, thresholds and grids were
-fixed before evaluation.
+We do this in four open VLMs whose front-ends differ: LLaVA-1.5's fixed square input, Qwen2.5-VL's native
+resolution and InternVL3's tiles. We read the evidence from the object's geometry in the input through the
+encoder, projector and language model to the last prompt token, and compare each stage with the answer's own
+margin by AUROC. A multi-instance probe, trained with exactly the supervision of the answer, reads sets of tokens
+in which a small object may occupy only one. Token coverage is computed through each processor's real resize, crop
+and tiling geometry. All decision rules and thresholds were fixed before evaluation.
 
 \paragraph{Findings.}
 \begin{enumerate}[leftmargin=1.4em,itemsep=2pt]
-  \item \textbf{No detectable loss downstream of the encoder} (Section~\ref{sec:r1}). In \res{all}{nNoLoss} of
+  \item \textbf{No detectable encoder--LLM gap for object presence} (Section~\ref{sec:r1}). In \res{all}{nNoLoss} of
     \res{all}{nModels} models no stage ranks presence better than the answer by the pre-registered margin;
     token stages rank it worse, and the last prompt token matches it to within half a point.
   \item \textbf{A token-coverage law} (Section~\ref{sec:r2}). Miss probability falls log-linearly with coverage
-    in every configuration. All four front-ends share one slope on coverage and differ only in their baseline,
-    and their curves lie far closer on coverage than on object area. From coverage alone the law predicts the
+    in every configuration, extending the token-scale account of \citet{shi2026smallobjects} to exact geometry
+    in open models. A fully shared curve is rejected, but the four front-ends share one slope (a post-hoc
+    decomposition) and lie far closer on coverage than on object area. From coverage alone the law predicts the
     miss rate after an intervention in \res{all}{nOosHolds} of \res{all}{nOos} cases; where it fails, extra
     tokens are worth less than it assumes.
   \item \textbf{Resolution is causal, and defaults matter} (Sections~\ref{sec:r3}--\ref{sec:r4}). Halving

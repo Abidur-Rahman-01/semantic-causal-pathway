@@ -111,21 +111,14 @@ answer (R1).
 
 \subsection{Generation: the law carries over to captions}
 \label{sec:captions}
-Greedy captions show the same dependence (Table~\ref{tab:captions}, Appendix~\ref{app:chair}): an annotated object is less likely to be left
-out of the caption the more tokens it covers. The omission slope on $\log_2(1+k)$ has its 95\% CI below zero in
-\res{all}{nCapLawHolds} of \res{all}{nCapLaw} captioned configurations; in the default configurations it is
-\res{llava}{capSlope}~\res{llava}{capSlopeCI} for LLaVA-1.5, \res{qwen}{capSlope}~\res{qwen}{capSlopeCI} for
-Qwen2.5-VL-3B, \res{qwen7b}{capSlope}~\res{qwen7b}{capSlopeCI} for Qwen2.5-VL-7B and
-\res{internvl}{capSlope}~\res{internvl}{capSlopeCI} for InternVL3-8B. The richer
-configuration changes object recall by \res{llava}{capRecall}~\res{llava}{capRecallCI} (LLaVA-1.5, pad),
-\res{qwen}{capRecall}~\res{qwen}{capRecallCI} (Qwen2.5-VL-3B, $\times2$),
-\res{qwen7b}{capRecall}~\res{qwen7b}{capRecallCI} (Qwen2.5-VL-7B, $\times2$) and
-\res{internvl}{capRecall}~\res{internvl}{capRecallCI} (InternVL3-8B, tiled vs.\ one tile), and CHAIR$_i$ by
-\res{llava}{capChairI}, \res{qwen}{capChairI}, \res{qwen7b}{capChairI} and \res{internvl}{capChairI}. The
-recall gain is distinguishable from zero in \res{all}{nCapRecallUp} of \res{all}{nCapModels} models; the CI of the
-CHAIR$_i$ change includes zero in \res{all}{nCapChairNull} of \res{all}{nCapModels}.
-In free generation, then, the richer views name somewhat more of the objects that are present, and at this
-sample size we detect no change in hallucination.
+Greedy captions show the same dependence (Table~\ref{tab:captions}, Appendix~\ref{app:chair}): an annotated
+object is less likely to be left out of the caption the more tokens it covers. The omission slope on $\log_2(1+k)$
+has its 95\% CI below zero in \res{all}{nCapLawHolds} of \res{all}{nCapLaw} captioned configurations (default
+configurations: \res{llava}{capSlope}, \res{qwen}{capSlope}, \res{qwen7b}{capSlope} and \res{internvl}{capSlope}
+for LLaVA-1.5, Qwen2.5-VL-3B/7B and InternVL3-8B). The richer configuration's gain in object recall is
+distinguishable from zero in \res{all}{nCapRecallUp} of \res{all}{nCapModels} models (largest: InternVL3-8B,
+\res{internvl}{capRecall}~\res{internvl}{capRecallCI}), and the CI of its CHAIR$_i$ change includes zero in
+\res{all}{nCapChairNull} of \res{all}{nCapModels}: at this sample size we detect no change in hallucination.
 
 \subsection{R5: the answer's own uncertainty does not find the fixable questions}
 \label{sec:r5}

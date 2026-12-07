@@ -1,19 +1,19 @@
 \begin{abstract}
-When a vision-language model says an object is absent although it is in the image, is the evidence lost in the
-language model, or did it never get in? We trace object-presence evidence through four open VLMs with three
-different image front-ends (LLaVA-1.5-7B, Qwen2.5-VL-3B/7B, InternVL3-8B), from the pixels the model receives,
-through the vision encoder, projector and language model, to the yes/no answer. All decision rules and thresholds were
-pre-registered. Multi-instance probes on the visual tokens, trained with the same supervision as the answer, do
-not rank presence better than the answer itself by the pre-registered margin (\res{all}{nNoLoss} of
-\res{all}{nModels} models): we find no detectable loss downstream of the encoder. Instead, omission is governed by \emph{token coverage}, the number of visual tokens an
-object occupies after resizing, cropping and tiling. Miss probability falls log-linearly with coverage in all
-\res{all}{nLaw} configurations, and models with fixed, native-resolution and tiled front-ends share one slope on
-coverage, differing only in their baseline; on object area they lie much further apart. Resolution is causal:
-halving it changes Qwen2.5-VL's small-object recall by \res{qwen}{recall@half} (3B) and \res{qwen7b}{recall@half}
-points (7B) without changing false positives, and in LLaVA-1.5 \res{llava}{outofview}\% of all misses
-are objects that the Hugging Face centre crop removes before the model sees them. Most remaining misses are never
-encoded. The one intervention that repairs omissions under our criterion, tiling LLaVA-1.5, also raises false
-positives, and an uncertainty-gated escalation method
-(EBR) that we pre-registered does not work: the questions that more resolution would fix are no more uncertain
-than those it would break. Omission is decided at the front of the model, by how many tokens an object gets.
+Recent work argues that vision-language models (VLMs) encode more than they use: probes on internal states find
+evidence the answer ignores, and the loss is placed in the language model. We test this claim for the most basic
+visual fact, whether an object is present, under controls that the comparison needs. In four open VLMs with three
+different image front-ends (LLaVA-1.5-7B, Qwen2.5-VL-3B/7B, InternVL3-8B), we read presence evidence at every stage
+from pixels to answer. Every stage is probed with the supervision the answer receives, using multi-instance probes
+that do not average a one-token object away, and is compared with the answer's own margin on the same items by
+AUROC, with decision rules fixed in advance. Under these controls we find no such gap: in \res{all}{nNoLoss} of
+\res{all}{nModels} models no stage ranks presence better than the answer by the pre-registered margin. Omission is
+decided earlier, by \emph{token coverage}, the number of visual tokens an object occupies after resizing, cropping
+and tiling. Miss probability falls log-linearly with coverage in all \res{all}{nLaw} configurations, with one
+common slope across the four front-ends, and most misses that reach the model are never encoded, rather than
+encoded and dropped. Resolution is causal: halving resolution changes Qwen2.5-VL's small-object recall by \res{qwen}{recall@half}
+(3B) and \res{qwen7b}{recall@half} points (7B) without changing false positives, and the Hugging Face LLaVA-1.5
+centre crop alone causes \res{llava}{outofview}\% of that model's misses. Raising coverage is not free: the one
+intervention that repairs omissions under our criterion also raises false positives, and a pre-registered
+uncertainty-gated escalation method fails because the questions more resolution would fix are no more uncertain
+than those it would break.
 \end{abstract}
