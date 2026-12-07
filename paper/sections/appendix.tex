@@ -78,7 +78,32 @@ COCO plurals such as \emph{knives}, \emph{stoves} and \emph{tvs}. Ground truth f
 segmentation categories plus objects named in the five reference captions. Object recall is the share of
 (image, segmentation category) pairs that the caption mentions. The omission law regresses ``category never named''
 on $\log_2(1+k)$, with $k$ the category's token coverage in the configuration. Captions are greedy, 256 new tokens,
-prompt ``Please describe this image in detail.'', on the 500 POPE images.
+prompt ``Please describe this image in detail.'', on the 500 POPE images, generated in batches of 8 with left
+padding. The exception is InternVL3-8B's tiled view, which did not fit on the 16\,GB GPU at that batch size: 348 of its
+500 images were captioned in batches of 4. Under LLM.int8 the batch composition can change the numerics
+slightly.
+
+\begin{table}[h]
+\centering\small
+\caption{Captions (500 POPE images, greedy). CHAIR and object recall per configuration, slope of the omission law
+on $\log_2(1+k)$, and the change from the cheaper to the richer configuration.}
+\label{tab:captions}
+\IfFileExists{tables/captions.tex}{\resizebox{\linewidth}{!}{\input{tables/captions}}}{\emph{pending}}
+\end{table}
+
+\section{EBR flip diagnostic}
+\label{app:flips}
+For each model and benchmark, the items whose decision the rich configuration flips relative to the cheap one,
+split into repaired misses and new false ``yes'' answers, and the share of each inside the escalation band EBR
+selected on development data. The diagnostic was added after R5 was evaluated (Appendix~\ref{app:amendments}).
+
+\begin{table}[h]
+\centering\small
+\caption{Post-hoc flip diagnostic: items whose decision the rich configuration flips, and the share of them
+inside EBR's escalation band.}
+\label{tab:flips}
+\resizebox{\linewidth}{!}{\input{tables/r5_flips}}
+\end{table}
 
 \section{Pre-registration and amendments}
 \label{app:amendments}
@@ -103,5 +128,9 @@ Amendments made on development evidence only:
   \item \textbf{Evaluation subsets.} \emph{Adversarial} keeps every RePOPE-kept question of that split. Positives
     repeat across POPE splits, so deduplicating within it would remove them all; \emph{all} is deduplicated.
 \end{enumerate}
-After the evaluation, and without changing any rule, we added one descriptive analysis: the position of the items
-whose decision the rich configuration flips relative to EBR's escalation band (Section~\ref{sec:results}).
+After the evaluation, and without changing any rule or verdict, we added three descriptive analyses:
+(i) the position of the items whose decision the rich configuration flips relative to EBR's escalation band
+(Appendix~\ref{app:flips}); (ii) a refit of every probe whose $\lambda$ fell at the edge of the L2 grid on a grid
+extended to $10^{-6}$ (Appendix~\ref{app:sensitivity}); and (iii) a decomposition of the pre-registered
+universality test (shared slope and intercept, which is rejected) into a slope-only test and an area comparison
+(Section~\ref{sec:r2}). The pre-registered test and its rejection are reported alongside (iii).

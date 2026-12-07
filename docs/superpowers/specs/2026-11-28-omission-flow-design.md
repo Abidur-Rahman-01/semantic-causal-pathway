@@ -177,3 +177,16 @@ repeated across POPE splits are scored once) with RePOPE labels; POPE labels are
   (`om_run.UNCACHED_INT8`). The cross-check is then the strict fp rule. The cached stores are kept as
   `<config>/dashb_cached` and are not used. POPE dev/test keep the cached path (several questions per image). There
   both int8 models pass the original rule.
+- **2026-12-07, caption batch size for InternVL3-8B `base` (engineering, not R1–R5).** Every other configuration
+  was captioned at batch 8. For the tiled InternVL view (up to 13 tiles per image), batch 8 exceeded the 16 GB
+  card: 3.2 GB spilled to shared system memory and each batch took ~1,300 s (vs. ~45 s for the one-tile view). The
+  first 152 images (file order) were captioned at batch 8 and the remaining 348 at batch 4. Decoding is greedy in
+  both cases. Under LLM.int8 the outlier columns are chosen per call, so batch composition can change the numerics
+  slightly; spilling itself changes only speed. This affects only the caption metrics of this one configuration.
+- **2026-12-07, post-hoc descriptive analyses (no rule or verdict changed).** These were added after evaluation:
+  1. **L2 sensitivity.** `om_sensitivity.py` refits every probe whose λ fell at the edge of the L2 grid on a grid
+     extended to 1e-6, writing `analysis_l2ext.json`. No R1 verdict changes.
+  2. **Universality decomposition.** The pre-registered test (shared slope and intercept) rejects once InternVL3-8B
+     is included. It is split into a slope-only LRT and an area comparison, and both are reported next to the
+     pre-registered test.
+  3. **R5 flip diagnostic.** Already logged above; disclosed in the paper's amendments appendix.

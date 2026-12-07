@@ -47,10 +47,11 @@ configuration (\res{all}{nLawHolds} of \res{all}{nLaw}; Figure~\ref{fig:law}, Ta
 Qwen2.5-VL-3B \texttt{base}, objects with one to four tokens are missed about half the time and objects with more
 than 64 tokens about 1\% of the time. Two properties make $k$ more than a proxy for size.
 
-\emph{Its slope transfers across tokenisers.} On the \uniNModels{} default configurations, model-specific
-slopes do not improve on one common slope ($\chi^2=\uniSlopeChi$, df~\uniSlopeDf, $p=\uniSlopeP$; common slope
-$\uniCommonSlope$). The models differ in their intercepts, i.e.\ in their baseline miss rate, so a fully shared
-curve is rejected ($\chi^2=\uniChi$, df~\uniDf). On relative object area the same models lie much further apart
+\emph{Its slope transfers across tokenisers.} The pre-registered universality test, one fully shared curve
+for the \uniNModels{} default configurations, is rejected ($\chi^2=\uniChi$, df~\uniDf). A post-hoc decomposition
+(Appendix~\ref{app:amendments}) locates the difference in the intercepts, i.e.\ in the baseline miss rate:
+model-specific slopes do not improve on one common slope ($\chi^2=\uniSlopeChi$, df~\uniSlopeDf,
+$p=\uniSlopeP$; common slope $\uniCommonSlope$). On relative object area the same models lie much further apart
 ($\chi^2=\uniAreaChi$ against a shared curve). Counting tokens rather than pixels removes most of the difference
 between fixed, native-resolution and tiled front-ends; what remains is a per-model offset.
 
@@ -109,7 +110,7 @@ answer (R1).
 
 \subsection{Generation: the law carries over to captions}
 \label{sec:captions}
-Greedy captions show the same dependence (Table~\ref{tab:captions}): an annotated object is less likely to be left
+Greedy captions show the same dependence (Table~\ref{tab:captions}, Appendix~\ref{app:chair}): an annotated object is less likely to be left
 out of the caption the more tokens it covers. The omission slope on $\log_2(1+k)$ has its 95\% CI below zero in
 \res{all}{nCapLawHolds} of \res{all}{nCapLaw} captioned configurations; in the default configurations it is
 \res{llava}{capSlope}~\res{llava}{capSlopeCI} for LLaVA-1.5, \res{qwen}{capSlope}~\res{qwen}{capSlopeCI} for
@@ -134,14 +135,14 @@ InternVL3-8B (\res{internvl}{rich@dashb}~\res{internvl}{rich@dashbCI}); for LLaV
 (\res{llava}{rich@dashb}), Qwen2.5-VL-3B (\res{qwen}{rich@dashb}) and Qwen2.5-VL-7B (\res{qwen7b}{rich@dashb})
 there is nothing for EBR to keep.
 
-The flip diagnostic (Table~\ref{tab:flips}) shows why. In every model and benchmark, the share of the rich
+A post-hoc flip diagnostic (Table~\ref{tab:flips}, Appendix~\ref{app:flips}) shows why. In every model and benchmark, the share of the rich
 configuration's repaired misses that fall inside the band is matched by a similar share of its new false
 ``yes'' answers, and the new false ``yes'' answers are often more numerous. For InternVL3-8B the band holds
 none of the flips at all: the one-tile view is already confident on every item that tiling flips. Near the threshold, the cheap margin
 does not separate a missed small object from an absent one that more resolution will hallucinate, so escalating on
 uncertainty buys both. A useful escalation signal probably has to come from outside the answer's own margin.
 
-\begin{table}[t]
+\begin{table}[tbp]
 \centering\small
 \caption{R1. Stage probes against the answer (RePOPE). $\Delta$: stage minus answer AUROC, all unique questions and
 the adversarial split; $\Delta$ Q1 recall: recall of the smallest area fifth at the answer's false-positive rate.
@@ -150,7 +151,7 @@ Bold would mark a stage that meets R1; none does.}
 \resizebox{\linewidth}{!}{\input{tables/r1_stages}}
 \end{table}
 
-\begin{table}[t]
+\begin{table}[tbp]
 \centering\small
 \caption{R2. Coverage law per configuration: miss rate, slope of $\log_2(1+k)$ with CI, log-likelihood gain over
 the area law, and the miss rate predicted from the earlier configuration's fit against the observed rate.}
@@ -158,7 +159,7 @@ the area law, and the miss rate predicted from the earlier configuration's fit a
 \resizebox{\linewidth}{!}{\input{tables/r2_law}}
 \end{table}
 
-\begin{table}[t]
+\begin{table}[tbp]
 \centering\small
 \caption{R3. Interventions against each model's default configuration. Recall of the two smallest area fifths and
 false-positive rate at margin $>0$ (points); AUROC differences on RePOPE and DASH-B. Bold: repairs omissions under R3.}
@@ -166,33 +167,17 @@ false-positive rate at margin $>0$ (points); AUROC differences on RePOPE and DAS
 \resizebox{\linewidth}{!}{\input{tables/r3_resolution}}
 \end{table}
 
-\begin{table}[t]
+\begin{table}[tbp]
 \centering\small
 \caption{R4. Taxonomy of the default configuration's misses of RePOPE-confirmed objects (share, 95\% CI).}
 \label{tab:r4}
 \input{tables/r4_taxonomy}
 \end{table}
 
-\begin{table}[t]
-\centering\small
-\caption{Captions (500 POPE images, greedy). CHAIR and object recall per configuration, slope of the omission law
-on $\log_2(1+k)$, and the change from the cheaper to the richer configuration.}
-\label{tab:captions}
-\IfFileExists{tables/captions.tex}{\resizebox{\linewidth}{!}{\input{tables/captions}}}{\emph{pending}}
-\end{table}
-
-\begin{table}[t]
+\begin{table}[tbp]
 \centering\small
 \caption{R5. EBR at a budget of $1.5\times$ the cheap configuration's visual tokens (selected on development
 data; test cost shown). EBR $-$ random: against escalating the same share of questions at random.}
 \label{tab:r5}
 \resizebox{\linewidth}{!}{\input{tables/r5_ebr}}
-\end{table}
-
-\begin{table}[t]
-\centering\small
-\caption{Post-hoc flip diagnostic: items whose decision the rich configuration flips, and the share of them
-inside EBR's escalation band.}
-\label{tab:flips}
-\resizebox{\linewidth}{!}{\input{tables/r5_flips}}
 \end{table}

@@ -13,6 +13,7 @@
 \usepackage{xcolor}
 \usepackage[colorlinks=true,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
 \usepackage{url}
+\usepackage{placeins}  % \FloatBarrier: keep each part's tables and figures before the next part
 
 \graphicspath{{figures/}}
 \IfFileExists{tables/r2_universality.tex}{\input{tables/r2_universality}}{}
@@ -29,11 +30,13 @@
 \input{sections/related}
 \input{sections/method}
 \input{sections/results}
+\FloatBarrier
 \input{sections/discussion}
 
 \bibliographystyle{plainnat}
 \bibliography{refs}
 
+\FloatBarrier
 \appendix
 \input{sections/appendix}
 
