@@ -25,7 +25,7 @@ under the paper's (VCD) decoding protocol. Full results and method details are i
 A pre-registered study of object omission in four VLMs: LLaVA-1.5-7B, Qwen2.5-VL-3B/7B and InternVL3-8B. Its
 findings:
 
-- With supervision and metric matched, probes find no detectable encoder–LLM gap for object presence: no stage holds more evidence than the answer.
+- With supervision and metric matched, probes find no detectable encoder–LLM gap for object presence: no stage ranks presence better than the answer by the pre-registered margin.
 - Miss probability follows a token-coverage law.
 - Resolution acts as a causal knob.
 - The uncertainty-gated escalation method that was pre-registered does not work, and the study reports it as negative.
