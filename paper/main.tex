@@ -1,6 +1,7 @@
 \documentclass{article}
 % Conference style: drop the venue's .sty next to this file (e.g. neurips_2027.sty) and it is used;
 % otherwise the paper builds with plain article settings.
+\PassOptionsToPackage{numbers,sort&compress}{natbib}  % the NeurIPS style loads natbib itself
 \IfFileExists{neurips_2027.sty}{\usepackage{neurips_2027}}{\usepackage[margin=1in]{geometry}}
 \usepackage[utf8]{inputenc}
 \usepackage[T1]{fontenc}
@@ -9,7 +10,7 @@
 \usepackage{booktabs}
 \usepackage{graphicx}
 \usepackage{enumitem}
-\usepackage[numbers,sort&compress]{natbib}
+\usepackage{natbib}
 \usepackage{xcolor}
 \usepackage[colorlinks=true,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
 \usepackage{url}

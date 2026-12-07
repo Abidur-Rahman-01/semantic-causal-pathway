@@ -43,7 +43,7 @@ ranks presence worse than the answer. Token stages use matched supervision (Tabl
 \subsection{R2: misses follow the number of visual tokens on the object}
 \label{sec:r2}
 The probability that a model misses a RePOPE-confirmed object falls with its token coverage $k$ in every
-configuration (\res{all}{nLawHolds} of \res{all}{nLaw}; Figure~\ref{fig:law}, Table~\ref{tab:r2}). In
+configuration (\res{all}{nLawHolds} of \res{all}{nLaw}; Figure~\ref{fig:law}, Table~\ref{tab:r2} in Appendix~\ref{app:tables}). In
 Qwen2.5-VL-3B \texttt{base}, objects with one to four tokens are missed about half the time and objects with more
 than 64 tokens about 1\% of the time. Two properties make $k$ more than a proxy for size.
 
@@ -96,7 +96,7 @@ centre-cropping it costs nothing on false positives (\res{llava}{fpr@pad}) and r
 
 \subsection{R4: most omissions are never encoded}
 \label{sec:r4}
-Table~\ref{tab:r4} classifies every miss of a RePOPE-confirmed object in the default configuration. In
+Table~\ref{tab:r4} (Appendix~\ref{app:tables}) classifies every miss of a RePOPE-confirmed object in the default configuration. In
 LLaVA-1.5, \res{llava}{outofview}\% of the \res{llava}{misses} misses are objects the HF centre crop removes from
 the input; the original LLaVA-1.5 preprocessing would have kept them. Of the remaining classes, \emph{not encoded}
 (the encoder probe is below its threshold at the answer's false-positive rate) dominates in every model:
@@ -158,25 +158,10 @@ Bold would mark a stage that meets R1; none does.}
 
 \begin{table}[tbp]
 \centering\small
-\caption{R2. Coverage law per configuration: miss rate, slope of $\log_2(1+k)$ with CI, log-likelihood gain over
-the area law, and the miss rate predicted from the earlier configuration's fit against the observed rate.}
-\label{tab:r2}
-\resizebox{\linewidth}{!}{\input{tables/r2_law}}
-\end{table}
-
-\begin{table}[tbp]
-\centering\small
 \caption{R3. Interventions against each model's default configuration. Recall of the two smallest area fifths and
 false-positive rate at margin $>0$ (points); AUROC differences on RePOPE and DASH-B. Bold: repairs omissions under R3.}
 \label{tab:r3}
 \resizebox{\linewidth}{!}{\input{tables/r3_resolution}}
-\end{table}
-
-\begin{table}[tbp]
-\centering\small
-\caption{R4. Taxonomy of the default configuration's misses of RePOPE-confirmed objects (share, 95\% CI).}
-\label{tab:r4}
-\input{tables/r4_taxonomy}
 \end{table}
 
 \begin{table}[tbp]
