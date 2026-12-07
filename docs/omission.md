@@ -88,6 +88,7 @@ free.
 | `outputs/omission/captions.json` | CHAIR, recall and the coverage law in captions |
 | `outputs/omission/summary.md`, `figures/` | cross-model summary, figures |
 | `paper/tables/*.tex` | every number the paper prints |
+| `release/where_omission_is_born_paper.zip` | self-contained paper package: source, tables, figures, `.bbl`, PDF (`scripts/om_package_paper.py`) |
 
 ## Results
 
