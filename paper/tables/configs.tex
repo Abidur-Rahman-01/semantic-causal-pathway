@@ -1,0 +1,20 @@
+\begin{tabular}{llp{5.2cm}rrr}
+\toprule
+Model & Config & Image $\to$ tokens & Tokens / image & Tokens / object & Out of view (\%) \\
+\midrule
+LLaVA-1.5-7B & \texttt{base} & HF default: short side 336, centre crop & 576 & 52 & 6.8 \\
+LLaVA-1.5-7B & \texttt{pad} & pad to square (CLIP mean), as original LLaVA-1.5 & 576 & 37 & 0.0 \\
+LLaVA-1.5-7B & \texttt{tiles} & \texttt{pad} view + $2{\times}2$ tiles (5 passes) & 2880 & 88 & 0.0 \\
+\midrule
+Qwen2.5-VL-3B & $\times0.5$ & native resolution $\times0.5$ & 84 & 12 & 0.0 \\
+Qwen2.5-VL-3B & \texttt{base} & native resolution (HF default) & 336 & 32 & 0.0 \\
+Qwen2.5-VL-3B & $\times2$ & native resolution $\times2$ (cap 4096 tokens) & 1350 & 105 & 0.0 \\
+\midrule
+Qwen2.5-VL-7B & $\times0.5$ & native resolution $\times0.5$ & 84 & 12 & 0.0 \\
+Qwen2.5-VL-7B & \texttt{base} & native resolution (HF default) & 336 & 32 & 0.0 \\
+Qwen2.5-VL-7B & $\times2$ & native resolution $\times2$ (cap 4096 tokens) & 1350 & 105 & 0.0 \\
+\midrule
+InternVL3-8B & \texttt{1 tile} & one $448{\times}448$ view & 256 & 27 & 0.0 \\
+InternVL3-8B & \texttt{base} & HF default: up to 12 tiles + thumbnail & 1792 & 170 & 0.0 \\
+\bottomrule
+\end{tabular}

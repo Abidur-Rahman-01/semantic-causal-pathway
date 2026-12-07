@@ -1,0 +1,16 @@
+\begin{tabular}{llrrrr}
+\toprule
+Model & Config & $\Delta$ recall Q1+Q2 & $\Delta$ FPR & $\Delta$AUROC RePOPE & $\Delta$AUROC DASH-B \\
+\midrule
+LLaVA-1.5-7B & \texttt{pad} & +4.2 \scriptsize[+0.0, +8.3] & -0.2 \scriptsize[-0.8, +0.4] & +0.75 \scriptsize[+0.20, +1.34] & -0.22 \scriptsize[-1.02, +0.65] \\
+ & \texttt{tiles} & \textbf{+21.0 \scriptsize[+17.1, +25.2]} & +7.7 \scriptsize[+6.7, +8.8] & +1.66 \scriptsize[+1.09, +2.31] & -2.01 \scriptsize[-3.06, -0.96] \\
+\midrule
+Qwen2.5-VL-3B & $\times0.5$ & -15.3 \scriptsize[-19.7, -11.2] & -0.1 \scriptsize[-0.7, +0.5] & -1.70 \scriptsize[-2.25, -1.19] & -3.81 \scriptsize[-4.70, -2.89] \\
+ & $\times2$ & +3.8 \scriptsize[+0.0, +7.4] & +0.2 \scriptsize[-0.3, +0.7] & +0.21 \scriptsize[-0.12, +0.54] & -1.48 \scriptsize[-2.19, -0.79] \\
+\midrule
+Qwen2.5-VL-7B & $\times0.5$ & -14.6 \scriptsize[-18.8, -10.3] & -0.0 \scriptsize[-0.4, +0.4] & -1.64 \scriptsize[-2.09, -1.23] & -1.92 \scriptsize[-2.62, -1.14] \\
+ & $\times2$ & +4.6 \scriptsize[+1.6, +7.7] & -0.0 \scriptsize[-0.5, +0.5] & +0.23 \scriptsize[-0.08, +0.54] & -1.12 \scriptsize[-1.76, -0.52] \\
+\midrule
+InternVL3-8B & \texttt{1 tile} & -3.8 \scriptsize[-6.0, -1.7] & +0.3 \scriptsize[-0.3, +0.9] & -0.52 \scriptsize[-0.75, -0.32] & -0.76 \scriptsize[-1.15, -0.42] \\
+\bottomrule
+\end{tabular}

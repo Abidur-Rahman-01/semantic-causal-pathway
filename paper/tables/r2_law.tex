@@ -1,0 +1,19 @@
+\begin{tabular}{llrrrrr}
+\toprule
+Model & Config & $n$ & Miss (\%) & Slope $b$ [95\% CI] & $\Delta$LL tokens$-$area & Predicted / observed miss (\%) \\
+\midrule
+LLaVA-1.5-7B & \texttt{base} & 1129 & 13.6 & -0.65 \scriptsize[-0.77, -0.56] & +63.9 & -- \\
+ & \texttt{pad} & 1129 & 11.0 & -0.73 \scriptsize[-0.89, -0.60] & +0.1 & 12.4 / 11.0 \scriptsize[9.2, 12.8] \\
+\midrule
+Qwen2.5-VL-3B & $\times0.5$ & 1129 & 17.3 & -0.96 \scriptsize[-1.14, -0.82] & -6.0 & 17.7 / 17.3 \scriptsize[15.1, 19.4] \\
+ & \texttt{base} & 1129 & 9.9 & -0.80 \scriptsize[-0.97, -0.66] & +3.2 & -- \\
+ & $\times2$ & 1129 & 8.4 & -0.61 \scriptsize[-0.76, -0.49] & +1.3 & 4.7 / 8.4 \scriptsize[6.8, 10.2] \\
+\midrule
+Qwen2.5-VL-7B & $\times0.5$ & 1129 & 18.8 & -0.93 \scriptsize[-1.09, -0.80] & -1.5 & 19.1 / 18.8 \scriptsize[16.6, 21.0] \\
+ & \texttt{base} & 1129 & 10.9 & -0.76 \scriptsize[-0.92, -0.62] & -3.4 & -- \\
+ & $\times2$ & 1129 & 9.5 & -0.54 \scriptsize[-0.66, -0.43] & +2.2 & 5.4 / 9.5 \scriptsize[7.9, 11.2] \\
+\midrule
+InternVL3-8B & \texttt{1 tile} & 1129 & 3.3 & -0.74 \scriptsize[-1.03, -0.51] & +0.1 & 5.3 / 3.3 \scriptsize[2.3, 4.4] \\
+ & \texttt{base} & 1129 & 1.7 & -0.63 \scriptsize[-1.01, -0.37] & -0.9 & -- \\
+\bottomrule
+\end{tabular}

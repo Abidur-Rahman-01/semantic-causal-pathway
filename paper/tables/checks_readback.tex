@@ -1,0 +1,18 @@
+\begin{tabular}{llrrrrrl}
+\toprule
+Model & Split & Items & Within tol.\ (\%) (tol.) & Decision agr.\ (\%) & Mean $|\Delta|$ & AUROC uncached / cached & Status \\
+\midrule
+LLaVA-1.5-7B & dev & 2252 & 100.00 (0.05) & 99.91 & 0.005 & 96.92 / 96.92 & pass \\
+LLaVA-1.5-7B & test & 9000 & 100.00 (0.05) & 99.97 & 0.005 & 93.79 / 93.79 & pass \\
+LLaVA-1.5-7B & dashb & 2682 & 100.00 (0.05) & 100.00 & 0.005 & 82.71 / 82.71 & pass \\
+Qwen2.5-VL-3B & dev & 2252 & 100.00 (0.3) & 99.82 & 0.053 & 98.21 / 98.20 & pass \\
+Qwen2.5-VL-3B & test & 9000 & 100.00 (0.3) & 99.87 & 0.050 & 95.82 / 95.83 & pass \\
+Qwen2.5-VL-3B & dashb & 2682 & 100.00 (0.3) & 98.99 & 0.047 & 93.28 / 93.27 & pass \\
+Qwen2.5-VL-7B & dev & 2252 & 99.96 (1) & 99.60 & 0.193 & 98.33 / 98.32 & pass \\
+Qwen2.5-VL-7B & test & 9000 & 99.92 (1) & 99.50 & 0.190 & 95.93 / 95.92 & pass \\
+Qwen2.5-VL-7B & dashb & 2682 & 100.00 (1) & 100.00 & 0.000 & 92.72 / 92.72 & pass (uncached) \\
+InternVL3-8B & dev & 2252 & 99.87 (1) & 99.69 & 0.208 & 98.98 / 98.99 & pass \\
+InternVL3-8B & test & 9000 & 99.86 (1) & 99.43 & 0.208 & 96.83 / 96.82 & pass \\
+InternVL3-8B & dashb & 2682 & 100.00 (1) & 100.00 & 0.000 & 90.66 / 90.66 & pass (uncached) \\
+\bottomrule
+\end{tabular}
